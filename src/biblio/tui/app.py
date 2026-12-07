@@ -393,9 +393,15 @@ class BiblioApp(App):
 
     # ------------------------------------------------------------ issues, open, copy
     def action_issues(self) -> None:
-        issues = check_library(self.lib)
-        self.push_screen(IssuesScreen(issues, len(self.lib.entries)),
+        self.push_screen(IssuesScreen(lambda: (check_library(self.lib), len(self.lib.entries)),
+                                      self._edit_key),
                          lambda key: self._jump(key) if key else None)
+
+    def _edit_key(self, key: str) -> None:
+        """Edit an entry by key (from the check panel)."""
+        entry = self.lib.find(key)
+        if entry is not None:
+            self._edit(entry.key, entry.text)
 
     def _jump(self, key: str) -> None:
         box = self.query_one("#search", Input)

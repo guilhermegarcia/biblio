@@ -155,7 +155,7 @@ def test_external_change_asks_to_reload(bibpath):
     run(go())
 
 
-def test_issues_panel_jump(bibpath):
+def test_issues_panel_go(bibpath):
     async def go():
         app = BiblioApp(Library.open(bibpath))
         async with app.run_test(size=(120, 30)) as pilot:
@@ -163,9 +163,50 @@ def test_issues_panel_jump(bibpath):
             await pilot.pause()
             assert isinstance(app.screen, IssuesScreen)
             first = app.screen.shown[0]
-            await pilot.press("enter")
+            await pilot.press("g")
             await pilot.pause()
             assert keys(app) == [first.key]
+    run(go())
+
+
+def test_issues_panel_filters(bibpath):
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.press("escape", "exclamation_mark")
+            await pilot.pause()
+            panel = app.screen
+            await pilot.press("e")
+            assert panel.shown and {i.severity for i in panel.shown} == {"error"}
+            await pilot.press("w")
+            assert {i.severity for i in panel.shown} <= {"warning"}
+            await pilot.press("a")
+            assert panel.only == "all" and len(panel.shown) == len(
+                [i for i in panel.all_issues if i.severity != "info"])
+            await pilot.press("i")
+            assert panel.show_info and len(panel.shown) == len(panel.all_issues)
+    run(go())
+
+
+def test_issues_panel_edit_fixes_and_stays(bibpath, monkeypatch):
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        fixed = ("@incollection{Berm2001,\n\tauthor       = {Berm{\\'u}dez-Otero, Ricardo},\n"
+                 "\ttitle        = {Underlyingly nonmoraic coda consonants},\n"
+                 "\tbooktitle    = {Segmental phonology},\n\tpublisher    = {Oxford University Press},\n"
+                 "\tyear         = {2001},\n\tpages        = {65--106}\n}")
+        monkeypatch.setattr(app, "_editor", lambda text, name: fixed if name == "Berm2001" else None)
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.press("escape", "exclamation_mark")
+            await pilot.pause()
+            panel = app.screen
+            await pilot.press("e")  # errors only: Berm2001 lacks booktitle and publisher
+            assert [i.key for i in panel.shown] == ["Berm2001"]
+            await pilot.press("enter")
+            await pilot.pause()
+            assert app.screen is panel  # still in the panel
+            assert panel.shown == []  # the error is gone
+            assert "Segmental phonology" in bibpath.read_text(encoding="utf-8")
     run(go())
 
 

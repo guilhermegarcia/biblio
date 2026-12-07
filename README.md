@@ -46,7 +46,7 @@ Terms of 5 letters or fewer match exactly. Longer ones forgive about one typo.
 | `a` | add: a DOI or doi.org link, or empty `Enter` for BibTeX on the clipboard |
 | `dd` | delete (asks first) |
 | `u` `Ctrl-r` | undo / redo |
-| `!` | check panel: `Enter` jumps to the entry, `i` shows info notes |
+| `!` | check panel: `Enter` edits the entry and comes back (fix one after another), `g` goes to it in the list; `e` errors only, `w` warnings only, `a` all, `i` adds info notes |
 | `o` | open the DOI or URL |
 | `R` | reload the file from disk |
 | `?` | help |

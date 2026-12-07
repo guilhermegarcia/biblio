@@ -55,6 +55,12 @@ User-facing docs: README.md. This file records decisions and pitfalls.
   is better anyway. Don't re-add it. A true popup would need a terminal emulator inside
   Textual (pty + pyte), also rejected.
 
+- **Check panel keys (user's call, 2026-12-07):** `e` errors only, `w` warnings only, `a` all,
+  `i` info notes; `Enter` edits the highlighted entry (`IssuesScreen` gets `recheck` and
+  `edit` callables from the app) and stays in the panel, re-checked, cursor on the same row
+  (now the next issue); `g` goes to the entry in the list (what Enter did before).
+  `on_screen_resume` re-checks too (after the "doesn't parse" dialog).
+
 ## Testing
 
 - `uv run pytest -q`: core tests (round-trip of a *copy* of the real file, surgical

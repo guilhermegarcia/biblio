@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
@@ -86,20 +88,31 @@ class AddScreen(ModalScreen[str]):
 
 
 class IssuesScreen(ModalScreen[str]):
-    """!: the check report. j/k move, Enter jumps to the entry, i shows info notes too."""
+    """!: the check report.
+
+    j/k move · Enter edits the entry (back here, refreshed, after :wq) · g goes to it in
+    the list · e errors only · w warnings only · a all · i adds info notes.
+    """
 
     BINDINGS = [
         Binding("j,down", "move(1)", "Down", show=False),
         Binding("k,up", "move(-1)", "Up", show=False),
-        Binding("enter", "pick", "Go"),
+        Binding("enter", "edit", "Edit"),
+        Binding("g", "pick", "Go"),
+        Binding("e", "only('error')", "Errors"),
+        Binding("w", "only('warning')", "Warnings"),
+        Binding("a", "only('all')", "All"),
         Binding("i", "toggle_info", "Info"),
         Binding("escape,q,exclamation_mark", "close", "Close"),
     ]
 
-    def __init__(self, issues: list[Issue], total: int):
+    def __init__(self, recheck: Callable[[], tuple[list[Issue], int]], edit: Callable[[str], None]):
         super().__init__()
-        self.all_issues = issues
-        self.total = total
+        self.recheck = recheck
+        self.edit = edit
+        self.all_issues: list[Issue] = []
+        self.total = 0
+        self.only = "all"  # all · error · warning
         self.show_info = False
         self.shown: list[Issue] = []
 
@@ -107,20 +120,39 @@ class IssuesScreen(ModalScreen[str]):
         with Vertical(classes="dialog issues"):
             yield Static(id="issues-head")
             yield OptionList(id="issues")
-            yield Static("[b]j/k[/b] move · [b]Enter[/b] go to entry · [b]i[/b] info notes · "
+            yield Static("[b]j/k[/b] move · [b]Enter[/b] edit · [b]g[/b] go to entry · "
+                         "[b]e[/b] errors · [b]w[/b] warnings · [b]a[/b] all · [b]i[/b] info · "
                          "[b]Esc[/b] close", classes="dialog-keys")
 
     def on_mount(self) -> None:
-        self._fill()
+        self.reload()
         self.query_one("#issues").focus()
 
-    def _fill(self) -> None:
-        self.shown = [i for i in self.all_issues if self.show_info or i.severity != INFO]
+    def on_screen_resume(self) -> None:
+        self.reload(keep=True)  # back from a dialog (e.g. an entry that didn't parse)
+
+    def reload(self, keep: bool = False) -> None:
+        self.all_issues, self.total = self.recheck()
+        self._fill(keep)
+
+    def _visible(self, i: Issue) -> bool:
+        if self.only != "all":
+            return i.severity == self.only
+        return self.show_info or i.severity != INFO
+
+    def _fill(self, keep: bool = False) -> None:
+        ol = self.query_one("#issues", OptionList)
+        where = ol.highlighted if keep else None
+        self.shown = [i for i in self.all_issues if self._visible(i)]
         counts = {s: sum(1 for i in self.all_issues if i.severity == s) for s in (ERROR, WARNING, INFO)}
+        mark = {ERROR: "", WARNING: "", INFO: ""}
+        if self.only != "all":
+            mark[self.only] = " ◂"
+        hidden = " [dim](hidden)[/dim]" if self.only == "all" and not self.show_info else ""
         self.query_one("#issues-head", Static).update(
-            f"[b]Check[/b] · {self.total} entries · [#f7768e]{counts[ERROR]} errors[/] · "
-            f"[#e0af68]{counts[WARNING]} warnings[/] · [#7dcfff]{counts[INFO]} info[/]"
-            + ("" if self.show_info else " [dim](hidden)[/dim]"))
+            f"[b]Check[/b] · {self.total} entries · [#f7768e]{counts[ERROR]} errors{mark[ERROR]}[/] · "
+            f"[#e0af68]{counts[WARNING]} warnings{mark[WARNING]}[/] · [#7dcfff]{counts[INFO]} info[/]{hidden}"
+            + ("" if self.only == "all" else f" · [b]showing {self.only}s only[/b]"))
         options = []
         for i in self.shown:
             t = Text(no_wrap=True, overflow="ellipsis")
@@ -129,26 +161,44 @@ class IssuesScreen(ModalScreen[str]):
             t.append(i.message)
             t.append(f"  l.{i.line}", style="dim")
             options.append(Option(t))
-        ol = self.query_one("#issues", OptionList)
         ol.set_options(options)
         if options:
-            ol.highlighted = 0
+            # after a fix, the fixed issue is gone: stay at the same row (the next issue)
+            ol.highlighted = min(where, len(options) - 1) if where is not None else 0
+
+    def _current(self) -> Issue | None:
+        i = self.query_one("#issues", OptionList).highlighted
+        return self.shown[i] if i is not None and i < len(self.shown) else None
 
     def action_move(self, delta: int) -> None:
         ol = self.query_one("#issues", OptionList)
         (ol.action_cursor_down if delta > 0 else ol.action_cursor_up)()
 
+    def action_only(self, severity: str) -> None:
+        self.only = severity
+        self._fill()
+
     def action_toggle_info(self) -> None:
+        self.only = "all"
         self.show_info = not self.show_info
         self._fill()
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-        self.action_pick()
+        event.stop()
+        self.action_edit()
+
+    def action_edit(self) -> None:
+        issue = self._current()
+        if issue is None or not issue.key:
+            self.notify("nothing to edit here (a file-level note)", timeout=1.5)
+            return
+        self.edit(issue.key)
+        self.reload(keep=True)
 
     def action_pick(self) -> None:
-        i = self.query_one("#issues", OptionList).highlighted
-        if i is not None and i < len(self.shown) and self.shown[i].key:
-            self.dismiss(self.shown[i].key)
+        issue = self._current()
+        if issue and issue.key:
+            self.dismiss(issue.key)
 
     def action_close(self) -> None:
         self.dismiss("")
@@ -170,6 +220,7 @@ HELP = f"""\
   e            edit in $EDITOR (nvim)       a                  add by DOI or clipboard
   dd           delete (asks first)          u  ^r              undo / redo
   !            check: missing fields, typos, duplicates
+               (there: Enter edit · g go to · e errors · w warnings · a all · i info)
   o            open the DOI / URL           R                  reload from disk
   ?            this help                    q  ^q              quit (ask / at once)
 
