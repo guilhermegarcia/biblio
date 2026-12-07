@@ -394,7 +394,7 @@ class BiblioApp(App):
     # ------------------------------------------------------------ issues, open, copy
     def action_issues(self) -> None:
         self.push_screen(IssuesScreen(lambda: (check_library(self.lib), len(self.lib.entries)),
-                                      self._edit_key),
+                                      self._edit_key, self.lib.mark_distinct),
                          lambda key: self._jump(key) if key else None)
 
     def _edit_key(self, key: str) -> None:

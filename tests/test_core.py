@@ -176,11 +176,10 @@ def test_checks(bibpath):
     assert "field name DOI not lower case" in msgs
 
 
-def test_duplicates_found():
-    from biblio.bibfile import Library as L
+def test_duplicates_found(tmp_path):
     text = SAMPLE + "\n@article{hayes2008max,\n\ttitle = {A maximum entropy model of phonotactics},\n\tyear = {2008}\n}\n"
-    lib = L.__new__(L)
-    lib._set(text)
+    (tmp_path / "x.bib").write_text(text, encoding="utf-8")
+    lib = Library.open(tmp_path / "x.bib")
     msgs = [i.message for i in check_library(lib) if i.key == "hayes2008max"]
     assert any("probable duplicate of Hayes2009" in m for m in msgs)
 
@@ -201,3 +200,77 @@ def test_search(bibpath):
     assert [e.key for e in search(rows, "a:wilson")] == ["Hayes2009"]
     assert [e.key for e in search(rows, "@zsiga2013sounds")] == ["zsiga2013sounds"]
     assert search(rows, "y:2001 hayes") == []
+
+
+# ---------------------------------------------------------------- duplicates: rules and sidecar
+
+def _lib(text, tmp_path):
+    p = tmp_path / "d.bib"
+    p.write_text(text, encoding="utf-8")
+    return Library.open(p)
+
+
+def _dups(lib):
+    return {frozenset((i.key, i.other)) for i in check_library(lib) if i.other}
+
+
+DUP_BASE = """@article{A1,
+	author       = {Hayes, Bruce},
+	title        = {Metrical stress theory and more},
+	journal      = {Linguistic Inquiry},
+	year         = {1995}
+}
+
+@article{A2,
+	author       = {Hayes, B.},
+	title        = {Metrical Stress Theory and More},
+	journal      = {Linguistic Inquiry},
+	year         = {1995}
+}
+"""
+
+
+def test_true_duplicate_flagged(tmp_path):
+    assert _dups(_lib(DUP_BASE, tmp_path)) == {frozenset({"A1", "A2"})}
+
+
+@pytest.mark.parametrize("old,new", [
+    ("author       = {Hayes, B.}", "author       = {Marantz, Alec}"),       # no shared author
+    ("and More}", "and More II}"),                                          # part numbers
+    ("@article{A2", "@phdthesis{A2"),                                       # thesis vs article
+    ("@article{A2,", "@unpublished{A2,\n\tnote         = {Ms., UCLA},"),   # manuscript vs published
+])
+def test_different_works_not_flagged(tmp_path, old, new):
+    i = DUP_BASE.index("@article{A2")
+    text = DUP_BASE[:i] + DUP_BASE[i:].replace(old, new, 1)
+    assert _dups(_lib(text, tmp_path)) == set()
+
+
+def test_different_dois_and_reprint_not_flagged(tmp_path):
+    a = DUP_BASE.replace("year         = {1995}\n}", "year         = {1995},\n\tdoi          = {10.1/a}\n}", 1)
+    i = a.index("@article{A2")
+    b = a[:i] + a[i:].replace("year         = {1995}\n}", "year         = {1995},\n\tdoi          = {10.1/b}\n}")
+    assert _dups(_lib(b, tmp_path)) == set()
+    same_doi_reprint = a[:i] + a[i:].replace("year         = {1995}\n}", "year         = {2001},\n\tdoi          = {10.1/a}\n}")
+    assert _dups(_lib(same_doi_reprint, tmp_path)) == set()
+
+
+def test_sidecar_marks_distinct(tmp_path):
+    lib = _lib(DUP_BASE, tmp_path)
+    lib.mark_distinct("A2", "A1")
+    assert _dups(lib) == set()
+    assert lib.sidecar.name == "d.bib.biblio"
+    assert 'keys = ["A1", "A2"]' in lib.sidecar.read_text()
+    assert _dups(Library.open(lib.path)) == set()  # read back on open
+    assert lib.path.read_text(encoding="utf-8") == DUP_BASE  # the .bib itself untouched
+
+
+@pytest.mark.parametrize("publisher,thesis", [
+    ("University of Manchester", True), ("Manchester: University of Manchester", True),
+    ("ProQuest", True), ("Honolulu: University of Hawaii Press", False),
+    ("Rutgers University Center for Cognitive Science", False), ("MIT Press", False),
+])
+def test_book_that_is_a_thesis(publisher, thesis):
+    from biblio.bibfile import parse_entry
+    from biblio.checks import _thesis
+    assert _thesis(parse_entry(f"@book{{k, title = {{T}}, publisher = {{{publisher}}}}}")) is thesis

@@ -103,13 +103,16 @@ class IssuesScreen(ModalScreen[str]):
         Binding("w", "only('warning')", "Warnings"),
         Binding("a", "only('all')", "All"),
         Binding("i", "toggle_info", "Info"),
+        Binding("x", "distinct", "Not duplicates"),
         Binding("escape,q,exclamation_mark", "close", "Close"),
     ]
 
-    def __init__(self, recheck: Callable[[], tuple[list[Issue], int]], edit: Callable[[str], None]):
+    def __init__(self, recheck: Callable[[], tuple[list[Issue], int]], edit: Callable[[str], None],
+                 mark_distinct: Callable[[str, str], None] | None = None):
         super().__init__()
         self.recheck = recheck
         self.edit = edit
+        self.mark_distinct = mark_distinct
         self.all_issues: list[Issue] = []
         self.total = 0
         self.only = "all"  # all · error · warning
@@ -122,7 +125,7 @@ class IssuesScreen(ModalScreen[str]):
             yield OptionList(id="issues")
             yield Static("[b]j/k[/b] move · [b]Enter[/b] edit · [b]g[/b] go to entry · "
                          "[b]e[/b] errors · [b]w[/b] warnings · [b]a[/b] all · [b]i[/b] info · "
-                         "[b]Esc[/b] close", classes="dialog-keys")
+                         "[b]x[/b] not duplicates · [b]Esc[/b] close", classes="dialog-keys")
 
     def on_mount(self) -> None:
         self.reload()
@@ -193,6 +196,16 @@ class IssuesScreen(ModalScreen[str]):
             self.notify("nothing to edit here (a file-level note)", timeout=1.5)
             return
         self.edit(issue.key)
+        self.reload(keep=True)
+
+    def action_distinct(self) -> None:
+        """x on a duplicate warning: the two entries are intentionally separate."""
+        issue = self._current()
+        if issue is None or not issue.other or self.mark_distinct is None:
+            self.notify("x works on duplicate warnings", timeout=1.5)
+            return
+        self.mark_distinct(issue.key, issue.other)
+        self.notify(f"{issue.key} and {issue.other}: kept as distinct", timeout=2)
         self.reload(keep=True)
 
     def action_pick(self) -> None:

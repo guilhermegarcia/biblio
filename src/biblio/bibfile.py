@@ -13,6 +13,7 @@ import hashlib
 import os
 import re
 import tempfile
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -183,6 +184,10 @@ def _parse_fields(s: str) -> list[Field]:
     return fields
 
 
+def repr_toml(s: str) -> str:
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def render(blocks: list[Block]) -> str:
     return "".join(b.text if isinstance(b, Entry) else b for b in blocks)
 
@@ -203,6 +208,7 @@ class Library:
     text: str = ""
     blocks: list[Block] = field(default_factory=list)
     _digest: str = ""
+    distinct: set[frozenset[str]] = field(default_factory=set)  # from the sidecar file
     _undo: list[str] = field(default_factory=list)
     _redo: list[str] = field(default_factory=list)
 
@@ -213,7 +219,36 @@ class Library:
         return lib
 
     # ------------------------------------------------------------ reading
+    # ------------------------------------------------------------ sidecar
+    @property
+    def sidecar(self) -> Path:
+        """Biblio's notes about the file, next to it: references.bib → references.bib.biblio."""
+        return self.path.with_name(self.path.name + ".biblio")
+
+    def _load_sidecar(self) -> None:
+        self.distinct = set()
+        if not self.sidecar.exists():
+            return
+        data = tomllib.loads(self.sidecar.read_text(encoding="utf-8"))
+        for item in data.get("distinct", []):
+            keys = item.get("keys", [])
+            if len(keys) == 2:
+                self.distinct.add(frozenset(keys))
+
+    def mark_distinct(self, a: str, b: str) -> None:
+        """Remember that `a` and `b` are different works (no more duplicate warning)."""
+        self.distinct.add(frozenset((a, b)))
+        lines = [
+            "# Biblio's notes about " + self.path.name + " (https://github.com/guilhermegarcia/biblio).",
+            "# [[distinct]]: entries that look alike but are intentionally separate.",
+            "",
+        ]
+        for pair in sorted(sorted(p) for p in self.distinct):
+            lines += ["[[distinct]]", f"keys = [{', '.join(repr_toml(k) for k in pair)}]", ""]
+        self.sidecar.write_text("\n".join(lines), encoding="utf-8")
+
     def reload(self) -> None:
+        self._load_sidecar()
         raw = self.path.read_bytes()
         self._set(raw.decode("utf-8"), hashlib.sha256(raw).hexdigest())
         self._undo.clear()

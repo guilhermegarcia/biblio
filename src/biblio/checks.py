@@ -52,6 +52,7 @@ class Issue:
     severity: str
     message: str
     line: int = 0
+    other: str = ""  # for a duplicate warning: the other entry's key
 
 
 def _close_to(name: str, target: str) -> bool:
@@ -119,13 +120,112 @@ def check_library(lib: Library) -> list[Issue]:
         if len(group) > 1:
             lines = ", ".join(str(e.line) for e in group)
             issues.append(Issue(key, ERROR, f"duplicate key (lines {lines})", group[0].line))
-    issues.extend(duplicates(entries))
+    issues.extend(duplicates(entries, lib.distinct))
     issues.sort(key=lambda i: (SEVERITY_ORDER[i.severity], i.line))
     return issues
 
 
-def duplicates(entries: list[Entry]) -> list[Issue]:
-    """Same DOI, or same year and (almost) the same title."""
+THESIS = {"phdthesis", "mastersthesis"}
+PUBLISHED = {"article", "book", "incollection", "inbook", "inproceedings", "conference", "proceedings"}
+MANUSCRIPT = re.compile(r"\bms\b|manuscript|under (review|revision)|submitted|lingbuzz|in preparation"
+                        r"|optimality archive|\broa\b", re.I)
+PART = re.compile(r"\b(?:part|vol\.?|volume|book)\s+([ivxlc]+|\d+)\b", re.I)
+TRAILING_NUMBER = re.compile(r"\b([ivx]{1,4}|\d{1,2})\s*$", re.I)
+
+
+def _parts(title: str) -> set[str]:
+    """Explicit part numbers: 'Part II', 'vol. 2', or a numeral ending the title."""
+    title = fold(title).strip(" .")
+    found = {m.lower() for m in PART.findall(title)}
+    m = TRAILING_NUMBER.search(title)
+    if m and len(title.split()) > 1:
+        found.add(m.group(1).lower())
+    return found
+
+
+def _same_person(a: str, b: str) -> bool:
+    ta = set(re.split(r"[\s-]+", re.sub(r"[\[\]{}.]", "", a))) - {""}
+    tb = set(re.split(r"[\s-]+", re.sub(r"[\[\]{}.]", "", b))) - {""}
+    if ta & tb:
+        return True  # van der Hulst / Hulst, Hooper-Bybee / [Bybee], R Core Team / Team
+    return fuzz.ratio(a, b) >= 85  # Temblay / Tremblay
+
+
+def _surnames(e: Entry) -> set[str]:
+    from .text import authors, surname
+    return {fold(surname(a)) for a in authors(e.get("author")) or authors(e.get("editor"))}
+
+
+def _year(e: Entry) -> int | None:
+    m = re.search(r"\d{4}", e.get("year") or "")
+    return int(m.group(0)) if m else None
+
+
+UNIVERSITY_ONLY = re.compile(r"proquest.*|(?:the )?university of [a-z ,-]+|[a-z ,-]+ university")
+
+
+def _thesis(e: Entry) -> bool:
+    """A thesis, or a 'book' that is really one (published by a university or ProQuest, not a press)."""
+    if e.type in THESIS:
+        return True
+    publisher = fold(e.get("publisher") or "").split(":")[-1].strip(" .")
+    return e.type == "book" and bool(UNIVERSITY_ONLY.fullmatch(publisher)) and "press" not in publisher
+
+
+def _mentions_manuscript(e: Entry) -> bool:
+    where = " ".join(e.get(f) or "" for f in ("note", "howpublished", "journal"))
+    return bool(MANUSCRIPT.search(where))
+
+
+def _manuscript(e: Entry) -> bool:
+    """Unpublished, or a ms./archive copy (no pages: a paper with pages was published)."""
+    if e.type == "unpublished":
+        return True
+    return e.type in {"misc", "article", "techreport"} and _mentions_manuscript(e) and not e.has("pages")
+
+
+def _published(e: Entry) -> bool:
+    """Clearly a publication: a published type, not pointing to a ms. or archive copy."""
+    return e.type in PUBLISHED and not _manuscript(e) and (e.has("pages") or not _mentions_manuscript(e))
+
+
+def _container(e: Entry) -> str:
+    return fold(e.get("journal") or e.get("booktitle") or "")
+
+
+def _first_page(e: Entry) -> str:
+    return re.split(r"\D+", (e.get("pages") or "").strip())[0]
+
+
+def different_works(a: Entry, b: Entry) -> bool:
+    """Same title (and year or DOI), but evidently not the same publication."""
+    sa, sb = _surnames(a), _surnames(b)
+    if sa and sb and not any(_same_person(x, y) for x in sa for y in sb):
+        return True  # Chomsky's book vs Marantz's chapter of the same name
+    da = (a.get("doi") or "").lower().removeprefix("https://doi.org/").strip()
+    db = (b.get("doi") or "").lower().removeprefix("https://doi.org/").strip()
+    if da and db and da != db:
+        return True
+    ya, yb = _year(a), _year(b)
+    if ya and yb and abs(ya - yb) > 2:
+        return True  # an original and its reprint
+    if _parts(a.get("title") or "") != _parts(b.get("title") or ""):
+        return True  # Part I vs Part II
+    if _thesis(a) != _thesis(b):
+        return True  # the thesis and the book or article made from it
+    if (_manuscript(a) and _published(b)) or (_manuscript(b) and _published(a)):
+        return True  # a manuscript and its published version
+    pa, pb = _first_page(a), _first_page(b)
+    ca, cb = _container(a), _container(b)
+    if pa and pb and pa != pb and ca and cb and fuzz.token_set_ratio(ca, cb) < 80:
+        return True  # the same paper in two different volumes
+    return False
+
+
+def duplicates(entries: list[Entry], distinct: set[frozenset[str]] | None = None) -> list[Issue]:
+    """Same DOI, or same year and (almost) the same title, unless evidently different works
+    or marked distinct by the user (the sidecar file)."""
+    distinct = distinct or set()
     out: list[Issue] = []
     by_doi: dict[str, list[Entry]] = defaultdict(list)
     by_year: dict[str, list[tuple[str, Entry]]] = defaultdict(list)
@@ -136,16 +236,23 @@ def duplicates(entries: list[Entry]) -> list[Issue]:
         title = fold(e.get("title") or "")
         if len(title) >= 12:
             by_year[(e.get("year") or "").strip("{} ")].append((title, e))
-    flagged: set[tuple[str, str]] = set()
+    seen: set[frozenset[str]] = set()
+
+    def flag(a: Entry, b: Entry, message: str) -> None:
+        pair = frozenset((a.key, b.key))
+        if a.key == b.key or pair in seen:
+            return
+        seen.add(pair)
+        if pair in distinct or different_works(a, b):
+            return
+        out.append(Issue(b.key, WARNING, message, b.line, other=a.key))
+
     for doi, group in by_doi.items():
         for other in group[1:]:
-            pair = (group[0].key, other.key)
-            flagged.add(pair)
-            out.append(Issue(other.key, WARNING, f"same DOI as {group[0].key}", other.line))
+            flag(group[0], other, f"same DOI as {group[0].key}")
     for year, items in by_year.items():
         items.sort(key=lambda te: te[0])
         for (t1, e1), (t2, e2) in zip(items, items[1:]):
-            if e1.key != e2.key and (e1.key, e2.key) not in flagged and (e2.key, e1.key) not in flagged:
-                if fuzz.ratio(t1, t2) >= 95:
-                    out.append(Issue(e2.key, WARNING, f"probable duplicate of {e1.key} (same title and year)", e2.line))
+            if fuzz.ratio(t1, t2) >= 95:
+                flag(e1, e2, f"probable duplicate of {e1.key} (same title and year)")
     return out
