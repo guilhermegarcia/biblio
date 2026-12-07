@@ -56,10 +56,20 @@ User-facing docs: README.md. This file records decisions and pitfalls.
   Textual (pty + pyte), also rejected.
 
 - **Check panel keys (user's call, 2026-12-07):** `e` errors only, `w` warnings only, `a` all,
-  `i` info notes; `Enter` edits the highlighted entry (`IssuesScreen` gets `recheck` and
+  `i` info notes; `x` accepts / un-accepts, `A` shows accepted; `Enter` edits the highlighted entry (`IssuesScreen` gets `recheck` and
   `edit` callables from the app) and stays in the panel, re-checked, cursor on the same row
   (now the next issue); `g` goes to the entry in the list (what Enter did before).
   `on_screen_resume` re-checks too (after the "doesn't parse" dialog).
+
+- **Accepting warnings (user's call, 2026-12-07):** every `Issue` has a stable `check` id
+  (`type`, `year`, `no-doi`, `bibdesk`, `file-header`, `duplicate`, `field-typo:<field>`,
+  `field-case:<field>`; errors: `missing`, `unparseable`, `duplicate-key`,
+  `field-twice:<field>`). The sidecar `<bib>.biblio` (TOML, `Library._load_sidecar` /
+  `_save_sidecar`) holds `[[distinct]] keys = [a, b]` (duplicate pairs) and
+  `[[accepted]] key, check`. Accepted issues are still returned (`accepted=True`), not
+  dropped: the panel hides them unless `A`, and `x` toggles. Errors are never accepted
+  (`check_entry` ignores such marks). Automatic `different_works` rules still drop pairs
+  outright. The sidecar is deleted when it would be empty.
 
 ## Testing
 

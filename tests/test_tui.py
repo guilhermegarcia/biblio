@@ -221,3 +221,39 @@ def test_footer_fits_80_columns(bibpath):
             assert right <= 80
     run(go())
 
+
+
+def test_issues_panel_accept_and_take_back(tmp_path):
+    p = tmp_path / "w.bib"
+    p.write_text("@other{k1,\n\tauthor       = {A, B},\n\ttitle        = {T},\n\tyear         = {2000}\n}\n",
+                 encoding="utf-8")
+
+    async def go():
+        app = BiblioApp(Library.open(p))
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.press("escape", "exclamation_mark")
+            await pilot.pause()
+            panel = app.screen
+            assert [i.check for i in panel.shown] == ["type"]
+            await pilot.press("x")
+            await pilot.pause()
+            assert panel.shown == []  # accepted: hidden
+            assert app.lib.accepted == {("k1", "type")}
+            await pilot.press("A")  # show accepted
+            assert [i.accepted for i in panel.shown] == [True]
+            await pilot.press("x")  # take it back
+            await pilot.pause()
+            assert app.lib.accepted == set() and not panel.shown[0].accepted
+    run(go())
+
+
+def test_issues_panel_x_refuses_errors(bibpath):
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.press("escape", "exclamation_mark")
+            await pilot.pause()
+            await pilot.press("e", "x")  # errors only, then try to accept
+            await pilot.pause()
+            assert app.lib.accepted == set() and app.screen.shown
+    run(go())

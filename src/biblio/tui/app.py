@@ -171,10 +171,9 @@ class BiblioApp(App):
         results.highlighted = idx
         self.show(hits[idx])
 
-    @staticmethod
-    def _option(e: Entry) -> Option:
+    def _option(self, e: Entry) -> Option:
         t = Text(no_wrap=True, overflow="ellipsis")
-        severities = {i.severity for i in check_entry(e)}
+        severities = {i.severity for i in check_entry(e, self.lib.accepted) if not i.accepted}
         if "error" in severities:
             t.append("● ", style=SEVERITY_STYLE["error"])
         elif "warning" in severities:
@@ -209,9 +208,12 @@ class BiblioApp(App):
             issues_box.update("")
             return
         preview.update(entry_view(e))
-        issues = check_entry(e)
+        issues = check_entry(e, self.lib.accepted)
         t = Text()
         for i in issues:
+            if i.accepted:
+                t.append(f"✓ {i.message} (accepted)\n", "dim")
+                continue
             t.append("● ", SEVERITY_STYLE[i.severity])
             t.append(i.message + "\n")
         t.append(f"line {e.line}", "dim")
@@ -394,8 +396,24 @@ class BiblioApp(App):
     # ------------------------------------------------------------ issues, open, copy
     def action_issues(self) -> None:
         self.push_screen(IssuesScreen(lambda: (check_library(self.lib), len(self.lib.entries)),
-                                      self._edit_key, self.lib.mark_distinct),
+                                      self._edit_key, self._toggle_accept),
                          lambda key: self._jump(key) if key else None)
+
+    def _toggle_accept(self, issue) -> str:
+        """x in the check panel: accept a warning (or take the mark back). Returns a message."""
+        if issue.severity == "error":
+            return "errors can't be accepted: fix them (Enter edits the entry)"
+        if issue.check == "duplicate":
+            if issue.accepted:
+                self.lib.unmark_distinct(issue.key, issue.other)
+                return f"{issue.key} and {issue.other}: flagged again as possible duplicates"
+            self.lib.mark_distinct(issue.key, issue.other)
+            return f"{issue.key} and {issue.other}: kept as distinct"
+        if issue.accepted:
+            self.lib.unaccept(issue.key, issue.check)
+            return f"{issue.key or 'file'}: flagged again"
+        self.lib.accept(issue.key, issue.check)
+        return f"{issue.key or 'file'}: accepted"
 
     def _edit_key(self, key: str) -> None:
         """Edit an entry by key (from the check panel)."""

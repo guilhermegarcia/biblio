@@ -211,7 +211,7 @@ def _lib(text, tmp_path):
 
 
 def _dups(lib):
-    return {frozenset((i.key, i.other)) for i in check_library(lib) if i.other}
+    return {frozenset((i.key, i.other)) for i in check_library(lib) if i.other and not i.accepted}
 
 
 DUP_BASE = """@article{A1,
@@ -274,3 +274,23 @@ def test_book_that_is_a_thesis(publisher, thesis):
     from biblio.bibfile import parse_entry
     from biblio.checks import _thesis
     assert _thesis(parse_entry(f"@book{{k, title = {{T}}, publisher = {{{publisher}}}}}")) is thesis
+
+
+def test_accepted_warning_via_sidecar(tmp_path):
+    text = "@other{k1,\n\ttitle        = {T},\n\taddresss     = {X}\n}\n"
+    lib = _lib(text, tmp_path)
+    checks = {i.check for i in check_library(lib)}
+    assert {"type", "field-typo:addresss"} <= checks
+    lib.accept("k1", "type")
+    issues = check_library(Library.open(lib.path))  # read back from the sidecar
+    by = {i.check: i for i in issues}
+    assert by["type"].accepted and not by["field-typo:addresss"].accepted
+    assert '[[accepted]]\nkey = "k1"\ncheck = "type"' in lib.sidecar.read_text()
+    lib.unaccept("k1", "type")
+    assert not lib.sidecar.exists()  # nothing left to remember
+
+
+def test_errors_cannot_be_accepted(tmp_path):
+    lib = _lib("@article{k2,\n\ttitle        = {T}\n}\n", tmp_path)
+    lib.accept("k2", "missing")
+    assert [i for i in check_library(lib) if i.check == "missing"][0].accepted is False

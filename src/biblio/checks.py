@@ -53,6 +53,8 @@ class Issue:
     message: str
     line: int = 0
     other: str = ""  # for a duplicate warning: the other entry's key
+    check: str = ""  # stable id of the check (what an "accepted" mark refers to)
+    accepted: bool = False  # the user said this one is fine (sidecar)
 
 
 def _close_to(name: str, target: str) -> bool:
@@ -62,18 +64,21 @@ def _close_to(name: str, target: str) -> bool:
     return fuzz.ratio(name, target) >= 100 * (1 - 2 / (len(name) + len(target))) - 0.01
 
 
-def check_entry(e: Entry) -> list[Issue]:
+def check_entry(e: Entry, accepted: set[tuple[str, str]] | None = None) -> list[Issue]:
+    """The entry's issues; those in `accepted` ((key, check) pairs) are marked accepted."""
     out: list[Issue] = []
+    accepted = accepted or set()
 
-    def add(sev: str, msg: str) -> None:
-        out.append(Issue(e.key, sev, msg, e.line))
+    def add(sev: str, msg: str, check: str) -> None:
+        ok = sev != ERROR and (e.key, check) in accepted  # errors can't be accepted
+        out.append(Issue(e.key, sev, msg, e.line, check=check, accepted=ok))
 
     if e.error:
-        add(ERROR, f"can't parse: {e.error}")
+        add(ERROR, f"can't parse: {e.error}", "unparseable")
         return out
     rules = REQUIRED.get(e.type)
     if rules is None:
-        add(WARNING, f"non-standard type @{e.type}")
+        add(WARNING, f"non-standard type @{e.type}", "type")
     else:
         missing = []
         for rule in rules:
@@ -81,28 +86,28 @@ def check_entry(e: Entry) -> list[Issue]:
             if not any(e.has(n) for n in names):
                 missing.append(" or ".join(names))
         if missing:
-            add(ERROR, "missing " + ", ".join(missing))
+            add(ERROR, "missing " + ", ".join(missing), "missing")
     seen: set[str] = set()
     for f in e.fields:
         low = f.name.lower()
         if low in seen:
-            add(ERROR, f"field {low} given twice")
+            add(ERROR, f"field {low} given twice", f"field-twice:{low}")
         seen.add(low)
         if f.name != low:
-            add(WARNING, f"field name {f.name} not lower case")
+            add(WARNING, f"field name {f.name} not lower case", f"field-case:{low}")
         if low in KNOWN_TYPOS:
-            add(WARNING, f"field {low}: typo for {KNOWN_TYPOS[low]}?")
+            add(WARNING, f"field {low}: typo for {KNOWN_TYPOS[low]}?", f"field-typo:{low}")
         elif low not in STANDARD_FIELDS and low not in BIBDESK:
             near = next((s for s in sorted(STANDARD_FIELDS) if _close_to(low, s)), None)
             if near:
-                add(WARNING, f"field {low}: typo for {near}?")
+                add(WARNING, f"field {low}: typo for {near}?", f"field-typo:{low}")
     year = e.get("year")
     if year is not None and not re.fullmatch(r"\{?\d{4}\}?[a-z]?", year.strip()):
-        add(WARNING, f"year {year!r} is not 4 digits")
+        add(WARNING, f"year {year!r} is not 4 digits", "year")
     if e.type == "article" and not e.has("doi"):
-        add(INFO, "article without a DOI")
+        add(INFO, "article without a DOI", "no-doi")
     if seen & BIBDESK:
-        add(INFO, "BibDesk leftovers: " + ", ".join(sorted(seen & BIBDESK)))
+        add(INFO, "BibDesk leftovers: " + ", ".join(sorted(seen & BIBDESK)), "bibdesk")
     return out
 
 
@@ -111,15 +116,16 @@ def check_library(lib: Library) -> list[Issue]:
     entries = lib.entries
     first = lib.text.split("\n", 1)[0]
     if first and not first.lstrip().startswith(("%", "@")) and "%" in first:
-        issues.append(Issue("", WARNING, f"line 1 starts with stray text before the comment: {first[:20]!r}…", 1))
+        issues.append(Issue("", WARNING, f"line 1 starts with stray text before the comment: {first[:20]!r}…", 1,
+                            check="file-header", accepted=("", "file-header") in lib.accepted))
     by_key: dict[str, list[Entry]] = defaultdict(list)
     for e in entries:
         by_key[e.key].append(e)
-        issues.extend(check_entry(e))
+        issues.extend(check_entry(e, lib.accepted))
     for key, group in by_key.items():
         if len(group) > 1:
             lines = ", ".join(str(e.line) for e in group)
-            issues.append(Issue(key, ERROR, f"duplicate key (lines {lines})", group[0].line))
+            issues.append(Issue(key, ERROR, f"duplicate key (lines {lines})", group[0].line, check="duplicate-key"))
     issues.extend(duplicates(entries, lib.distinct))
     issues.sort(key=lambda i: (SEVERITY_ORDER[i.severity], i.line))
     return issues
@@ -243,9 +249,10 @@ def duplicates(entries: list[Entry], distinct: set[frozenset[str]] | None = None
         if a.key == b.key or pair in seen:
             return
         seen.add(pair)
-        if pair in distinct or different_works(a, b):
+        if different_works(a, b):
             return
-        out.append(Issue(b.key, WARNING, message, b.line, other=a.key))
+        out.append(Issue(b.key, WARNING, message, b.line, other=a.key, check="duplicate",
+                         accepted=pair in distinct))
 
     for doi, group in by_doi.items():
         for other in group[1:]:

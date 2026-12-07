@@ -46,7 +46,7 @@ Terms of 5 letters or fewer match exactly. Longer ones forgive about one typo.
 | `a` | add: a DOI or doi.org link, or empty `Enter` for BibTeX on the clipboard |
 | `dd` | delete (asks first) |
 | `u` `Ctrl-r` | undo / redo |
-| `!` | check panel: `Enter` edits the entry and comes back (fix one after another), `g` goes to it in the list; `e` errors only, `w` warnings only, `a` all, `i` adds info notes |
+| `!` | check panel: `Enter` edits the entry and comes back (fix one after another), `g` goes to it in the list; `e` errors only, `w` warnings only, `a` all, `i` adds info notes; `x` accepts a warning as fine (or takes it back), `A` shows accepted ones |
 | `o` | open the DOI or URL |
 | `R` | reload the file from disk |
 | `?` | help |
@@ -81,6 +81,17 @@ yellow `·` one with a warning. `?` explains the marks too.
 - **Info:**
   - articles without a DOI
   - BibDesk leftovers (`owner`, `date-added`)
+
+## Accepting a warning
+
+Not every warning is a mistake: two entries can look alike on purpose, or a
+non-standard type can be what you want. In the check panel, `x` on a warning or
+info note marks it as fine; it leaves the list and the counts. The mark is kept in a
+small file next to the library, `references.bib.biblio` (plain TOML), so the `.bib`
+stays pure BibTeX; keep it in git with the `.bib`. An accepted mark covers one check
+on one entry: a new problem on the same entry is still flagged. `A` shows accepted
+items again, and `x` on one takes the mark back. Errors (missing required fields)
+can't be accepted: fix them.
 
 ## Install
 

@@ -103,16 +103,18 @@ class IssuesScreen(ModalScreen[str]):
         Binding("w", "only('warning')", "Warnings"),
         Binding("a", "only('all')", "All"),
         Binding("i", "toggle_info", "Info"),
-        Binding("x", "distinct", "Not duplicates"),
+        Binding("x", "accept", "Accept"),
+        Binding("A", "toggle_accepted", "Show accepted"),
         Binding("escape,q,exclamation_mark", "close", "Close"),
     ]
 
     def __init__(self, recheck: Callable[[], tuple[list[Issue], int]], edit: Callable[[str], None],
-                 mark_distinct: Callable[[str, str], None] | None = None):
+                 toggle_accept: Callable[[Issue], str] | None = None):
         super().__init__()
         self.recheck = recheck
         self.edit = edit
-        self.mark_distinct = mark_distinct
+        self.toggle_accept = toggle_accept
+        self.show_accepted = False
         self.all_issues: list[Issue] = []
         self.total = 0
         self.only = "all"  # all · error · warning
@@ -125,7 +127,7 @@ class IssuesScreen(ModalScreen[str]):
             yield OptionList(id="issues")
             yield Static("[b]j/k[/b] move · [b]Enter[/b] edit · [b]g[/b] go to entry · "
                          "[b]e[/b] errors · [b]w[/b] warnings · [b]a[/b] all · [b]i[/b] info · "
-                         "[b]x[/b] not duplicates · [b]Esc[/b] close", classes="dialog-keys")
+                         "[b]x[/b] accept · [b]A[/b] show accepted · [b]Esc[/b] close", classes="dialog-keys")
 
     def on_mount(self) -> None:
         self.reload()
@@ -139,6 +141,8 @@ class IssuesScreen(ModalScreen[str]):
         self._fill(keep)
 
     def _visible(self, i: Issue) -> bool:
+        if i.accepted and not self.show_accepted:
+            return False
         if self.only != "all":
             return i.severity == self.only
         return self.show_info or i.severity != INFO
@@ -147,7 +151,9 @@ class IssuesScreen(ModalScreen[str]):
         ol = self.query_one("#issues", OptionList)
         where = ol.highlighted if keep else None
         self.shown = [i for i in self.all_issues if self._visible(i)]
-        counts = {s: sum(1 for i in self.all_issues if i.severity == s) for s in (ERROR, WARNING, INFO)}
+        live = [i for i in self.all_issues if not i.accepted]
+        counts = {s: sum(1 for i in live if i.severity == s) for s in (ERROR, WARNING, INFO)}
+        n_accepted = len(self.all_issues) - len(live)
         mark = {ERROR: "", WARNING: "", INFO: ""}
         if self.only != "all":
             mark[self.only] = " ◂"
@@ -155,13 +161,16 @@ class IssuesScreen(ModalScreen[str]):
         self.query_one("#issues-head", Static).update(
             f"[b]Check[/b] · {self.total} entries · [#f7768e]{counts[ERROR]} errors{mark[ERROR]}[/] · "
             f"[#e0af68]{counts[WARNING]} warnings{mark[WARNING]}[/] · [#7dcfff]{counts[INFO]} info[/]{hidden}"
+            + (f" · [dim]{n_accepted} accepted" + (" (shown)" if self.show_accepted else "") + "[/dim]"
+               if n_accepted else "")
             + ("" if self.only == "all" else f" · [b]showing {self.only}s only[/b]"))
         options = []
         for i in self.shown:
-            t = Text(no_wrap=True, overflow="ellipsis")
-            t.append(f"{LABEL[i.severity]:<5}", style=SEVERITY_STYLE[i.severity])
+            t = Text(no_wrap=True, overflow="ellipsis", style="dim" if i.accepted else "")
+            t.append(f"{'✓' if i.accepted else LABEL[i.severity]:<5}",
+                     style="dim" if i.accepted else SEVERITY_STYLE[i.severity])
             t.append(f"{i.key or '(file)':<24} ", style="bold")
-            t.append(i.message)
+            t.append(i.message + (" (accepted)" if i.accepted else ""))
             t.append(f"  l.{i.line}", style="dim")
             options.append(Option(t))
         ol.set_options(options)
@@ -198,15 +207,17 @@ class IssuesScreen(ModalScreen[str]):
         self.edit(issue.key)
         self.reload(keep=True)
 
-    def action_distinct(self) -> None:
-        """x on a duplicate warning: the two entries are intentionally separate."""
+    def action_accept(self) -> None:
+        """x: accept this warning (it's fine), or take an accepted one back."""
         issue = self._current()
-        if issue is None or not issue.other or self.mark_distinct is None:
-            self.notify("x works on duplicate warnings", timeout=1.5)
+        if issue is None or self.toggle_accept is None:
             return
-        self.mark_distinct(issue.key, issue.other)
-        self.notify(f"{issue.key} and {issue.other}: kept as distinct", timeout=2)
+        self.notify(self.toggle_accept(issue), timeout=2)
         self.reload(keep=True)
+
+    def action_toggle_accepted(self) -> None:
+        self.show_accepted = not self.show_accepted
+        self._fill()
 
     def action_pick(self) -> None:
         issue = self._current()
@@ -233,7 +244,8 @@ HELP = f"""\
   e            edit in $EDITOR (nvim)       a                  add by DOI or clipboard
   dd           delete (asks first)          u  ^r              undo / redo
   !            check: missing fields, typos, duplicates
-               (there: Enter edit · g go to · e errors · w warnings · a all · i info)
+               (there: Enter edit · g go to · e errors · w warnings · a all · i info
+                x accept a warning as fine (or take it back) · A show accepted)
   o            open the DOI / URL           R                  reload from disk
   ?            this help                    q  ^q              quit (ask / at once)
 

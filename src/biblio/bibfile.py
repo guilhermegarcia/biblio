@@ -209,6 +209,7 @@ class Library:
     blocks: list[Block] = field(default_factory=list)
     _digest: str = ""
     distinct: set[frozenset[str]] = field(default_factory=set)  # from the sidecar file
+    accepted: set[tuple[str, str]] = field(default_factory=set)  # (key, check) the user said are fine
     _undo: list[str] = field(default_factory=list)
     _redo: list[str] = field(default_factory=list)
 
@@ -226,7 +227,7 @@ class Library:
         return self.path.with_name(self.path.name + ".biblio")
 
     def _load_sidecar(self) -> None:
-        self.distinct = set()
+        self.distinct, self.accepted = set(), set()
         if not self.sidecar.exists():
             return
         data = tomllib.loads(self.sidecar.read_text(encoding="utf-8"))
@@ -234,18 +235,43 @@ class Library:
             keys = item.get("keys", [])
             if len(keys) == 2:
                 self.distinct.add(frozenset(keys))
+        for item in data.get("accepted", []):
+            if "check" in item:
+                self.accepted.add((item.get("key", ""), item["check"]))
 
-    def mark_distinct(self, a: str, b: str) -> None:
-        """Remember that `a` and `b` are different works (no more duplicate warning)."""
-        self.distinct.add(frozenset((a, b)))
+    def _save_sidecar(self) -> None:
+        if not self.distinct and not self.accepted:
+            self.sidecar.unlink(missing_ok=True)
+            return
         lines = [
             "# Biblio's notes about " + self.path.name + " (https://github.com/guilhermegarcia/biblio).",
             "# [[distinct]]: entries that look alike but are intentionally separate.",
+            "# [[accepted]]: a warning the user checked and accepted (one check on one entry).",
             "",
         ]
         for pair in sorted(sorted(p) for p in self.distinct):
             lines += ["[[distinct]]", f"keys = [{', '.join(repr_toml(k) for k in pair)}]", ""]
+        for key, check in sorted(self.accepted):
+            lines += ["[[accepted]]", f"key = {repr_toml(key)}", f"check = {repr_toml(check)}", ""]
         self.sidecar.write_text("\n".join(lines), encoding="utf-8")
+
+    def mark_distinct(self, a: str, b: str) -> None:
+        """Remember that `a` and `b` are different works (no more duplicate warning)."""
+        self.distinct.add(frozenset((a, b)))
+        self._save_sidecar()
+
+    def unmark_distinct(self, a: str, b: str) -> None:
+        self.distinct.discard(frozenset((a, b)))
+        self._save_sidecar()
+
+    def accept(self, key: str, check: str) -> None:
+        """The user checked this warning on this entry and it is fine."""
+        self.accepted.add((key, check))
+        self._save_sidecar()
+
+    def unaccept(self, key: str, check: str) -> None:
+        self.accepted.discard((key, check))
+        self._save_sidecar()
 
     def reload(self) -> None:
         self._load_sidecar()

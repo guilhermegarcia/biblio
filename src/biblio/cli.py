@@ -69,13 +69,15 @@ def as_dict(e) -> dict:
 
 
 def print_check(lib: Library, show_info: bool = False) -> int:
-    issues = check_library(lib)
+    every = check_library(lib)
+    issues = [i for i in every if not i.accepted]
     shown = [i for i in issues if show_info or i.severity != INFO]
     for i in shown:
         print(f"{lib.path.name}:{i.line}\t{i.severity}\t{i.key}\t{i.message}")
     sys.stdout.flush()  # the summary (stderr) comes last
     counts = {s: sum(1 for i in issues if i.severity == s) for s in ("error", "warning", "info")}
     note = "" if show_info else " (--all to list info)"
+    accepted = len(every) - len(issues)
     print(f"{len(lib.entries)} entries: {counts['error']} errors, {counts['warning']} warnings, "
-          f"{counts['info']} info{note}", file=sys.stderr)
+          f"{counts['info']} info{note}" + (f", {accepted} accepted (sidecar)" if accepted else ""), file=sys.stderr)
     return 1 if counts[ERROR] else 0
