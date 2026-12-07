@@ -45,7 +45,7 @@ def test_unbalanced_entry_is_flagged_and_kept():
 def test_real_file_roundtrip(realcopy):
     lib = Library.open(realcopy)
     assert render(lib.blocks) == realcopy.read_text(encoding="utf-8")
-    assert len(lib.entries) > 6000
+    assert len(lib.entries) > 1000  # the real library (5886 after the 2026-12-07 merge)
     assert not [e.key for e in lib.entries if e.error]
 
 
