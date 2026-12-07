@@ -1,0 +1,504 @@
+"""Textual TUI: search on top, matches on the left, the entry on the right."""
+
+from __future__ import annotations
+
+import os
+import shlex
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+from rich.console import Group
+from rich.text import Text
+from textual import events, on, work
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.command import CommandPalette
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.timer import Timer
+from textual.widgets import Footer, Input, OptionList, Static
+from textual.widgets.option_list import Option
+
+from .. import NAME, doi
+from ..bibfile import DuplicateKey, Entry, ExternalChange, Library, parse_entry
+from ..checks import check_entry, check_library
+from ..format import prepare
+from ..search import index, search
+from ..text import clean, first_author
+from .layout import latin
+from .view import entry_view
+from .screens import SEVERITY_STYLE, AddScreen, ConfirmScreen, HelpScreen, IssuesScreen, QuitScreen
+
+CHORD_TIMEOUT = 0.8  # seconds allowed between the two keys of gg / dd
+THEME = "tokyo-night"  # Textual's built-in port of tokyonight (the user's nvim theme)
+SHOWN = 400  # matches listed at most (the count says how many there are)
+TYPING_ACTIONS = {"focus_search", "leave_search", "command_palette", "hard_quit"}
+
+
+class BiblioApp(App):
+    TITLE = NAME
+    CSS_PATH = "app.tcss"
+    BINDINGS = [
+        Binding("slash", "focus_search", "Search", key_display="/"),
+        Binding("escape", "leave_search", "Leave search", show=False),
+        Binding("j,down", "move(1)", "Move", key_display="j/k"),
+        Binding("k,up", "move(-1)", "Up", show=False),
+        # Half a screen, as vim's ^d/^u; } and { (paragraph jumps in vim) do the same here.
+        Binding("ctrl+d,right_curly_bracket", "half_page(1)", "Half page down", show=False),
+        Binding("ctrl+u,left_curly_bracket", "half_page(-1)", "Half page up", show=False),
+        Binding("g", "top", "Top", show=False),
+        Binding("G", "bottom", "Bottom", show=False),
+        Binding("enter", "cite", "Cite", key_display="⏎"),
+        Binding("y", "copy_key", "Key", show=False),
+        Binding("Y", "copy_entry", "Entry", show=False),
+        Binding("e", "edit", "Edit"),
+        Binding("a", "add", "Add"),
+        Binding("d", "delete", "Delete", key_display="dd"),
+        Binding("u", "undo", "Undo"),
+        Binding("ctrl+r", "redo", "Redo", show=False),
+        Binding("exclamation_mark", "issues", "Check", key_display="!"),
+        Binding("o", "open", "Open", show=False),
+        Binding("R", "reload", "Reload", show=False),
+        Binding("question_mark", "help", "Help", key_display="?"),
+        Binding("q", "ask_quit", "Quit"),
+        Binding("ctrl+q", "hard_quit", "Quit", show=False, priority=True),
+    ]
+
+    def __init__(self, lib: Library, query: str = ""):
+        super().__init__()
+        self.lib = lib
+        self.initial_query = query
+        self.rows = index(lib.entries)
+        self.hits: list[Entry] = []
+        self.current: Entry | None = None
+        self._debounce: Timer | None = None
+        self._chord: tuple[str, float] | None = None
+        self._theme_before: str | None = None
+        self._touched: list[str] = []  # key each undoable change was about (cursor after u)
+        self._untouched: list[str] = []  # the same for redo
+
+    # ------------------------------------------------------------ layout
+    def compose(self) -> ComposeResult:
+        with Horizontal(id="top"):
+            yield Static(NAME, id="brand")
+            yield Input(placeholder="search… (a: t: y: j: k:  'exact  ^key  @key)", id="search")
+            yield Static(id="count")
+        with Horizontal(id="body"):
+            yield OptionList(id="results")
+            with VerticalScroll(id="side"):
+                yield Static(id="preview")
+                yield Static(id="entry-issues")
+        yield Footer(compact=True, show_command_palette=False)
+
+    def _set_window_title(self) -> None:
+        """Name the terminal window after the app (OSC 2), not the shell command."""
+        if self._driver is not None and not self.is_headless:
+            self._driver.write(f"\x1b]2;{NAME}\x07")
+
+    def on_mount(self) -> None:
+        self.theme = THEME
+        self._set_window_title()
+        box = self.query_one("#search", Input)
+        if self.initial_query:
+            box.value = self.initial_query
+        self.run_search(self.initial_query)
+        if self.initial_query:
+            self.query_one("#results").focus()
+        else:
+            box.focus()
+
+    # ------------------------------------------------------------ theme preview (as in conj)
+    def search_themes(self) -> None:
+        self._theme_before = self.theme
+        super().search_themes()
+
+    @on(CommandPalette.OptionHighlighted)
+    def _preview_theme(self, event: CommandPalette.OptionHighlighted) -> None:
+        if self._theme_before is None:
+            return
+        hit = getattr(event.highlighted_event.option, "hit", None)
+        name = getattr(hit, "text", None) or str(getattr(hit, "prompt", ""))
+        if name in self.available_themes and name != self.theme:
+            self.theme = name
+
+    @on(CommandPalette.Closed)
+    def _end_theme_preview(self, event: CommandPalette.Closed) -> None:
+        if self._theme_before is None:
+            return
+        if not event.option_selected:
+            self.theme = self._theme_before
+        self._theme_before = None
+
+    # ------------------------------------------------------------ search
+    @on(Input.Changed, "#search")
+    def _typed(self, event: Input.Changed) -> None:
+        if self._debounce:
+            self._debounce.stop()
+        self._debounce = self.set_timer(0.08, lambda: self.run_search(event.value))
+
+    @on(Input.Submitted, "#search")
+    def _submitted(self, event: Input.Submitted) -> None:
+        if self._debounce:
+            self._debounce.stop()
+        self.run_search(event.value)
+        self.query_one("#results").focus()
+
+    def on_key(self, event) -> None:
+        if event.key == "down" and self.focused is self.query_one("#search"):
+            self.query_one("#results").focus()
+            event.stop()
+
+    def run_search(self, text: str, keep: str | None = None) -> None:
+        self.show_hits(search(self.rows, text), keep)
+
+    def show_hits(self, hits: list[Entry], keep: str | None = None) -> None:
+        self.hits = hits
+        results = self.query_one("#results", OptionList)
+        results.set_options(self._option(e) for e in hits[:SHOWN])
+        total = len(self.lib.entries)
+        n = len(hits)
+        self.query_one("#count", Static).update(
+            f"[dim]{n}/{total}[/dim]" + (f" [dim](first {SHOWN})[/dim]" if n > SHOWN else ""))
+        if not hits:
+            self.current = None
+            self._render()
+            return
+        idx = 0
+        if keep:
+            idx = next((i for i, e in enumerate(hits[:SHOWN]) if e.key == keep), 0)
+        results.highlighted = idx
+        self.show(hits[idx])
+
+    @staticmethod
+    def _option(e: Entry) -> Option:
+        t = Text(no_wrap=True, overflow="ellipsis")
+        severities = {i.severity for i in check_entry(e)}
+        if "error" in severities:
+            t.append("● ", style=SEVERITY_STYLE["error"])
+        elif "warning" in severities:
+            t.append("· ", style=SEVERITY_STYLE["warning"])
+        else:
+            t.append("  ")
+        t.append(f"{e.key:<24.24}", style="bold #e0af68")
+        t.append(f" {(e.get('year') or '').strip('{}'):>4.4} ", style="#9ece6a")
+        t.append(f"{first_author(e):<20.20} ", style="#7aa2f7")
+        t.append(clean(e.get("title") or ""))
+        return Option(t)
+
+    @on(OptionList.OptionHighlighted, "#results")
+    def _highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        if 0 <= event.option_index < len(self.hits):
+            self.show(self.hits[event.option_index])
+
+    @on(OptionList.OptionSelected, "#results")
+    def _selected(self, event: OptionList.OptionSelected) -> None:
+        self.action_cite()
+
+    def show(self, entry: Entry) -> None:
+        self.current = entry
+        self._render()
+
+    def _render(self) -> None:
+        preview = self.query_one("#preview", Static)
+        issues_box = self.query_one("#entry-issues", Static)
+        e = self.current
+        if e is None:
+            preview.update("[dim]no match[/dim]")
+            issues_box.update("")
+            return
+        preview.update(entry_view(e))
+        issues = check_entry(e)
+        t = Text()
+        for i in issues:
+            t.append("● ", SEVERITY_STYLE[i.severity])
+            t.append(i.message + "\n")
+        t.append(f"line {e.line}", "dim")
+        issues_box.update(t)
+        self.query_one("#side", VerticalScroll).scroll_home(animate=False)
+
+    def _refresh(self, keep: str | None = None) -> None:
+        """After a write: re-index, rerun the search, keep the cursor on `keep`."""
+        self.rows = index(self.lib.entries)
+        self.run_search(self.query_one("#search", Input).value, keep=keep)
+
+    # ------------------------------------------------------------ writing
+    def _change(self, action, *args, about: str, keep: str | None = None, done: str = "") -> None:
+        """An undoable change about entry `about` (u puts the cursor back on it)."""
+        if self._write(action, *args, keep=keep, done=done):
+            self._touched.append(about)
+            self._untouched.clear()
+
+    def _write(self, action, *args, keep: str | None = None, done: str = "") -> bool:
+        try:
+            action(*args)
+        except ExternalChange:
+            self.push_screen(
+                ConfirmScreen(f"{self.lib.path.name} changed on disk",
+                              "It was edited outside Biblio (Neovim, git…). Nothing was written.\n"
+                              "Reload it? (Your last action is lost; redo it after the reload.)",
+                              "yn", {"y": "reload", "n": "keep this view"}),
+                lambda ans: self.action_reload() if ans == "y" else None)
+            return False
+        except DuplicateKey as err:
+            self.notify(f"key {err} is already in the file", severity="error")
+            return False
+        except (ValueError, KeyError) as err:
+            self.notify(f"not saved: {err}", severity="error")
+            return False
+        self._refresh(keep)
+        if done:
+            self.notify(done, timeout=2)
+        return True
+
+    def action_delete(self) -> None:
+        e = self.current
+        if not e or not self._second_of("d"):
+            return
+        body = Text(f"{first_author(e)} ({(e.get('year') or '').strip('{}')}). {clean(e.get('title') or '')}")
+        self.push_screen(ConfirmScreen(f"Delete {e.key}?", body),
+                         lambda ans: self._change(self.lib.delete, e.key, about=e.key,
+                                                  done=f"deleted {e.key} (u: undo)")
+                         if ans == "y" else None)
+
+    def action_undo(self) -> None:
+        if not self.lib.can_undo:
+            self.notify("nothing to undo", timeout=1.5)
+            return
+        key = self._touched[-1] if self._touched else None
+        if self._write(self.lib.undo, keep=key, done="undone"):
+            if self._touched:
+                self._untouched.append(self._touched.pop())
+
+    def action_redo(self) -> None:
+        if not self.lib.can_redo:
+            self.notify("nothing to redo", timeout=1.5)
+            return
+        key = self._untouched[-1] if self._untouched else None
+        if self._write(self.lib.redo, keep=key, done="redone"):
+            if self._untouched:
+                self._touched.append(self._untouched.pop())
+
+    def action_reload(self) -> None:
+        keep = self.current.key if self.current else None
+        self.lib.reload()
+        self._touched.clear()
+        self._untouched.clear()
+        self._refresh(keep)
+        self.notify(f"reloaded {self.lib.path.name}", timeout=2)
+
+    # ------------------------------------------------------------ edit in $EDITOR
+    def _editor(self, text: str, name: str) -> str | None:
+        """Open `text` in $EDITOR (nvim by default); return what was saved, None if unchanged."""
+        editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "nvim"
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / f"{name}.bib"
+            path.write_text(text + "\n", encoding="utf-8")
+            with self.suspend():
+                subprocess.run([*shlex.split(editor), str(path)], check=False)
+            self._set_window_title()
+            new = path.read_text(encoding="utf-8").strip()
+        return None if new == text.strip() else new
+
+    def action_edit(self) -> None:
+        if self.current:
+            self._edit(self.current.key, self.current.text)
+
+    def _edit(self, key: str, text: str) -> None:
+        new = self._editor(text, key)
+        if new is None:
+            self.notify("no change", timeout=1.5)
+            return
+        entry = parse_entry(new)
+        if entry.error:
+            self.push_screen(
+                ConfirmScreen("The entry doesn't parse", f"{entry.error}\n\n{new}", "en",
+                              {"e": "edit again", "n": "discard"}),
+                lambda ans: self._edit(key, new) if ans == "e" else None)
+            return
+        self._change(self.lib.replace, key, new, about=entry.key, keep=entry.key, done=f"saved {entry.key}")
+
+    # ------------------------------------------------------------ add
+    def action_add(self) -> None:
+        self.push_screen(AddScreen(), self._add_from)
+
+    def _add_from(self, value: str) -> None:
+        if not value:
+            return
+        if value == "\0clipboard":
+            text = subprocess.run(["pbpaste"], capture_output=True, text=True).stdout if shutil.which("pbpaste") else ""
+            if "@" not in text:
+                self.notify("no BibTeX on the clipboard", severity="warning")
+                return
+            self._propose(text)
+            return
+        found = doi.extract(value)
+        if not found:
+            self.notify("that doesn't look like a DOI (10.xxxx/…)", severity="warning")
+            return
+        if dup := self._has_doi(found):
+            self.notify(f"already in the file: {dup}", severity="warning")
+            self._jump(dup)
+            return
+        self.notify(f"fetching {found}…", timeout=2)
+        self._fetch(found)
+
+    @work(thread=True, exclusive=True, group="doi")
+    def _fetch(self, found: str) -> None:
+        try:
+            text = doi.fetch(found)
+        except LookupError as err:
+            self.call_from_thread(self.notify, str(err), severity="error")
+            return
+        self.call_from_thread(self._propose, text)
+
+    def _has_doi(self, value: str) -> str | None:
+        value = value.lower()
+        for e in self.lib.entries:
+            d = (e.get("doi") or "").lower().removeprefix("https://doi.org/")
+            if d and d == value:
+                return e.key
+        return None
+
+    def _propose(self, text: str) -> None:
+        try:
+            entry_text = prepare(text, self.lib.keys())
+        except ValueError as err:
+            self.notify(f"can't read that BibTeX: {err}", severity="error")
+            return
+        entry = parse_entry(entry_text)
+        notes = [i.message for i in check_entry(entry) if i.severity != "info"]
+        if dup := self._has_doi(entry.get("doi") or ""):
+            notes.insert(0, f"same DOI as {dup}")
+        body = Group(entry_view(entry), Text("\n" + "\n".join("● " + n for n in notes), "#e0af68")) \
+            if notes else entry_view(entry)
+        self.push_screen(
+            ConfirmScreen(f"Add {entry.key}?", body, "yen", {"y": "add", "e": "edit first", "n": "cancel"}),
+            lambda ans: self._add_answer(ans, entry_text))
+
+    def _add_answer(self, ans: str, entry_text: str) -> None:
+        if ans == "e":
+            new = self._editor(entry_text, parse_entry(entry_text).key) or entry_text
+            if parse_entry(new).error:
+                self.notify("the edited entry doesn't parse; not added", severity="error")
+                return
+            entry_text = new
+        elif ans != "y":
+            return
+        key = parse_entry(entry_text).key
+        box = self.query_one("#search", Input)
+        box.value = ""  # show the new entry at the top (newest first)
+        self._change(self.lib.append, entry_text, about=key, keep=key, done=f"added {key}")
+
+    # ------------------------------------------------------------ issues, open, copy
+    def action_issues(self) -> None:
+        issues = check_library(self.lib)
+        self.push_screen(IssuesScreen(issues, len(self.lib.entries)),
+                         lambda key: self._jump(key) if key else None)
+
+    def _jump(self, key: str) -> None:
+        box = self.query_one("#search", Input)
+        box.value = f"@{key}"
+        if self._debounce:
+            self._debounce.stop()
+        self.run_search(box.value)
+        self.query_one("#results").focus()
+
+    def action_open(self) -> None:
+        e = self.current
+        if not e:
+            return
+        d = e.get("doi")
+        url = f"https://doi.org/{d.removeprefix('https://doi.org/')}" if d else clean(e.get("url") or "")
+        if not url:
+            self.notify("no DOI or URL", timeout=1.5)
+            return
+        subprocess.run(["open", url], check=False)
+
+    def action_cite(self) -> None:
+        if self.current:
+            self._to_clipboard(f"@{self.current.key}")
+            self.notify(f"copied @{self.current.key}", timeout=1.5)
+
+    def action_copy_key(self) -> None:
+        if self.current:
+            self._to_clipboard(self.current.key)
+            self.notify(f"copied {self.current.key}", timeout=1.5)
+
+    def action_copy_entry(self) -> None:
+        if self.current:
+            self._to_clipboard(self.current.text)
+            self.notify(f"copied the {self.current.key} entry", timeout=1.5)
+
+    def _to_clipboard(self, text: str) -> None:
+        if shutil.which("pbcopy"):
+            subprocess.run(["pbcopy"], input=text.encode(), check=False)
+        else:
+            self.copy_to_clipboard(text)
+
+    # ------------------------------------------------------------ motions, focus, quit
+    def _second_of(self, key: str) -> bool:
+        """True when `key` completes a chord (gg, dd); otherwise remember it as the first key."""
+        now = time.monotonic()
+        if self._chord and self._chord[0] == key and now - self._chord[1] < CHORD_TIMEOUT:
+            self._chord = None
+            return True
+        self._chord = (key, now)
+        return False
+
+    def action_half_page(self, direction: int) -> None:
+        rows = max(1, self.query_one("#results", OptionList).size.height // 2)
+        self.action_move(rows * direction)
+
+    def action_move(self, delta: int) -> None:
+        results = self.query_one("#results", OptionList)
+        if not results.option_count:
+            return
+        if abs(delta) == 1:  # wraps around like OptionList's own keys
+            (results.action_cursor_down if delta > 0 else results.action_cursor_up)()
+            return
+        # Repeated cursor_down calls in one tick move a single row: set the target directly.
+        current = results.highlighted or 0
+        results.highlighted = max(0, min(results.option_count - 1, current + delta))
+
+    def action_top(self) -> None:
+        if self._second_of("g"):
+            self.query_one("#results", OptionList).action_first()
+
+    def action_bottom(self) -> None:
+        self.query_one("#results", OptionList).action_last()
+
+    def action_focus_search(self) -> None:
+        box = self.query_one("#search", Input)
+        box.focus()
+        box.select_all()
+
+    def action_leave_search(self) -> None:
+        if isinstance(self.focused, Input):
+            self.query_one("#results").focus()
+
+    def action_help(self) -> None:
+        self.push_screen(HelpScreen())
+
+    def action_hard_quit(self) -> None:
+        self.exit()
+
+    def action_ask_quit(self) -> None:
+        self.push_screen(QuitScreen(), lambda quit_: self.exit() if quit_ else None)
+
+    async def on_event(self, event) -> None:
+        """Non-Latin keyboard layouts: a command key acts as the Latin key in its place."""
+        if isinstance(event, events.Key):
+            typing = isinstance(self.focused, Input)
+            event = latin(event, plain=not typing) or event
+        await super().on_event(event)
+
+    def check_action(self, action: str, parameters: tuple) -> bool | None:
+        if self.screen is not self.screen_stack[0]:
+            return action == "hard_quit"  # a dialog is up: only its own keys
+        if action in {"edit", "delete", "cite", "open"} and self.current is None:
+            return False
+        if isinstance(self.focused, Input) and action not in TYPING_ACTIONS:
+            return False
+        return True

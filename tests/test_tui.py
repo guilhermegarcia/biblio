@@ -1,0 +1,182 @@
+"""Pilot tests (App.run_test), on the fixture file only."""
+
+import asyncio
+
+import pytest
+
+from biblio import doi
+from biblio.bibfile import Library
+from biblio.tui.app import BiblioApp
+from biblio.tui.screens import ConfirmScreen, IssuesScreen
+
+from conftest import SAMPLE
+
+CROSSREF = ("@article{Nelson_Heinz_2025, title={The blueprint model of production}, volume={42}, "
+            "DOI={10.1017/S0952675725100055}, journal={Phonology}, "
+            "author={Nelson, Scott and Heinz, Jeffrey}, year={2025}, pages={e12}}")
+
+
+def keys(app):
+    return [e.key for e in app.hits]
+
+
+def run(coro):
+    asyncio.run(coro)
+
+
+def test_search_and_move(bibpath):
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test(size=(120, 30)) as pilot:
+            assert keys(app) == ["Berm2001", "zsiga2013sounds", "Hayes2009"]
+            await pilot.press(*"phonotactics")
+            await pilot.pause(0.2)
+            assert keys(app) == ["Hayes2009"]
+            await pilot.press("escape", "slash", "backspace")  # / selects the query
+            await pilot.pause(0.2)
+            await pilot.press("escape")
+            await pilot.pause()
+            assert app.current.key == "Berm2001"
+            await pilot.press("j")
+            assert app.current.key == "zsiga2013sounds"
+            await pilot.press("G")
+            assert app.current.key == "Hayes2009"
+            await pilot.press("g", "g")
+            assert app.current.key == "Berm2001"
+            await pilot.press("right_curly_bracket")  # } : half a screen down (clamped)
+            assert app.current.key == "Hayes2009"
+            await pilot.press("left_curly_bracket")
+            assert app.current.key == "Berm2001"
+    run(go())
+
+
+def test_letters_are_typed_in_search(bibpath):
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.press("d", "d", "q", "e", "a")  # commands outside the box; text inside
+            await pilot.pause(0.2)
+            assert app.query_one("#search").value == "ddqea"
+            assert bibpath.read_text(encoding="utf-8") == SAMPLE
+    run(go())
+
+
+def test_delete_then_undo(bibpath):
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.press("escape", "j")  # zsiga2013sounds
+            await pilot.press("d", "d")
+            await pilot.pause()
+            assert isinstance(app.screen, ConfirmScreen)
+            await pilot.press("y")
+            await pilot.pause()
+            assert "zsiga2013sounds" not in bibpath.read_text(encoding="utf-8")
+            assert keys(app) == ["Berm2001", "Hayes2009"]
+            await pilot.press("u")
+            await pilot.pause()
+            assert bibpath.read_text(encoding="utf-8") == SAMPLE
+            assert app.current.key == "zsiga2013sounds"
+    run(go())
+
+
+def test_delete_cancel(bibpath):
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.press("escape", "d", "d")
+            await pilot.pause()
+            await pilot.press("n")
+            await pilot.pause()
+            assert bibpath.read_text(encoding="utf-8") == SAMPLE
+    run(go())
+
+
+def test_edit(bibpath, monkeypatch):
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        monkeypatch.setattr(app, "_editor", lambda text, name: text.replace("{2001}", "{2002}"))
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.press("escape", "e")
+            await pilot.pause(0.2)
+            text = bibpath.read_text(encoding="utf-8")
+            assert "year         = {2002}" in text and "Berm2001" in text
+            assert text.replace("{2002}", "{2001}") == SAMPLE
+    run(go())
+
+
+def test_add_by_doi(bibpath, monkeypatch):
+    monkeypatch.setattr(doi, "fetch", lambda d, timeout=15: CROSSREF)
+
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.press("escape", "a")
+            await pilot.pause()
+            await pilot.press(*"10.1017/S0952675725100055", "enter")
+            await pilot.pause(0.3)
+            assert isinstance(app.screen, ConfirmScreen)
+            await pilot.press("y")
+            await pilot.pause()
+            text = bibpath.read_text(encoding="utf-8")
+            assert text.startswith(SAMPLE.rstrip()) and "@article{Nelson2025," in text
+            assert app.current.key == "Nelson2025"
+    run(go())
+
+
+def test_add_existing_doi_jumps(bibpath, monkeypatch):
+    monkeypatch.setattr(doi, "fetch", lambda d, timeout=15: pytest.fail("should not fetch"))
+
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.press("escape", "a")
+            await pilot.pause()
+            await pilot.press(*"https://doi.org/10.1162/ling.2008.39.3.379", "enter")
+            await pilot.pause(0.2)
+            assert keys(app) == ["Hayes2009"]
+    run(go())
+
+
+def test_external_change_asks_to_reload(bibpath):
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test(size=(120, 30)) as pilot:
+            bibpath.write_text(SAMPLE + "\n% from nvim\n", encoding="utf-8")
+            await pilot.press("escape", "d", "d")
+            await pilot.pause()
+            await pilot.press("y")  # confirm the delete…
+            await pilot.pause()
+            assert isinstance(app.screen, ConfirmScreen)  # …refused: reload?
+            await pilot.press("y")
+            await pilot.pause()
+            assert "% from nvim" in bibpath.read_text(encoding="utf-8")
+            assert len(app.lib.entries) == 3
+    run(go())
+
+
+def test_issues_panel_jump(bibpath):
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.press("escape", "exclamation_mark")
+            await pilot.pause()
+            assert isinstance(app.screen, IssuesScreen)
+            first = app.screen.shown[0]
+            await pilot.press("enter")
+            await pilot.pause()
+            assert keys(app) == [first.key]
+    run(go())
+
+
+def test_footer_fits_80_columns(bibpath):
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.press("escape")
+            await pilot.pause()
+            from textual.widgets._footer import FooterKey
+            right = max(k.region.right for k in app.query(FooterKey))
+            assert right <= 80
+    run(go())
+

@@ -1,0 +1,119 @@
+Screen {
+    layout: vertical;
+}
+
+#top {
+    height: 3;
+    padding: 0 1;
+}
+
+#brand {
+    width: auto;
+    padding: 1 2 0 1;
+    color: $accent;
+    text-style: bold;
+}
+
+#search {
+    width: 1fr;
+}
+
+#count {
+    width: auto;
+    padding: 1 0 0 2;
+}
+
+#body {
+    height: 1fr;
+}
+
+#results {
+    width: 3fr;
+    height: 1fr;
+    border: none;
+    border-right: tall $panel;
+}
+
+#results:focus {
+    background: $boost;
+}
+
+/* one line per entry; a quiet cursor so the coloured columns stay readable */
+#results {
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#results > .option-list--option-highlighted {
+    background: $panel-lighten-2;
+    text-style: none;
+}
+
+#results:focus > .option-list--option-highlighted {
+    background: $accent 35%;
+}
+
+#side {
+    width: 2fr;
+    padding: 0 2;
+}
+
+#preview {
+    padding: 1 0 0 0;
+}
+
+#entry-issues {
+    padding: 1 0 0 0;
+}
+
+/* dialogs */
+QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen {
+    align: center middle;
+    background: $background 60%;
+}
+
+.dialog {
+    width: auto;
+    height: auto;
+    max-height: 90%;
+    padding: 1 3;
+    border: round $accent;
+    background: $surface;
+}
+
+.dialog.wide {
+    width: 90;
+    max-width: 95%;
+}
+
+.dialog-body {
+    height: auto;
+    max-height: 24;
+    margin: 1 0;
+}
+
+.dialog-keys {
+    color: $text-muted;
+}
+
+.dialog.issues {
+    width: 95%;
+    height: 85%;
+}
+
+#issues {
+    height: 1fr;
+    border: none;
+    margin: 1 0;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#issues > .option-list--option-highlighted {
+    background: $accent 35%;
+    text-style: none;
+}
+
+#doi {
+    margin: 1 0;
+}

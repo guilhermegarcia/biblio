@@ -1,0 +1,72 @@
+# biblio: notes for Claude
+
+**Biblio** (command `biblio`, package/repo `biblio`), by Guilherme D. Garcia: a Textual TUI
+plus a `-p`/`-j`/`--check` CLI for one BibTeX file, by default
+`~/Repos/typst/references.bib` (`-f`, `$BIBLIO_FILE`). It is a sibling of conj and lexis
+(`~/Repos/conj`, `~/Repos/lexis`): same app skeleton (`QuitScreen`, `check_action` +
+`TYPING_ACTIONS`, `_second_of` chords, tokyo-night with live theme preview, OSC 2 window
+title, compact footer within 80 columns, `tui/layout.py` copied as is). Keep them in step.
+User-facing docs: README.md. This file records decisions and pitfalls.
+
+## Decisions (user, 2026-12-07; don't relitigate)
+
+- **Built because** cobib (own YAML database) and bibtui (no vim keys, not remappable)
+  didn't fit a hand-curated, git-tracked `.bib` the user also edits in Neovim (`<leader>T`).
+- **Surgical writes.** Untouched entries keep their exact bytes; git diffs show only the
+  entry changed. The real file mixes BibDesk style (majority) and bibtex-tidy style (~700 lines):
+  never normalize the file as a whole.
+- **Edited entries are saved as typed** in `$EDITOR`. Only *new* entries (DOI,
+  clipboard) are formatted (`format.py`): tab, field padded to 12, ` = `, braces, no comma
+  after the last field, canonical field order, keys `SurnameYEAR` + b, c… (the file's majority: 4283 of 6090).
+- **Saving is immediate** (atomic temp file + `os.replace`, mode kept). `u`/`Ctrl-r` undo
+  through whole-text snapshots in `Library` (exact bytes). Before every write the file's
+  sha256 is compared with the loaded one; a mismatch raises `ExternalChange` and the
+  TUI offers a reload. Never write over an outside change.
+- **Search is in-app** (rapidfuzz), fzf-like: terms ANDed; `a: t: y: j: k:`, `'exact`,
+  `^keyprefix`, `@key`. Terms ≤ 5 letters match exactly (`pater` fuzzy hit 892 entries);
+  longer ones use `partial_ratio` ≥ 85 (≤ 8 letters) or 80. Ranking bonus: first
+  author's surname > key prefix > any author. Empty query: newest (end of file) first.
+- **Name:** `biblio`. PyPI `biblio` is taken: publish under another distribution name if ever.
+
+## Architecture
+
+- `bibfile.py`: own parser, not bibtexparser (spans needed). `parse()` → blocks
+  (`Entry` | raw `str`); `render()` joins them. Unbalanced entries end at the next line
+  starting with `@`, flagged `error`, kept verbatim. Braces are counted regardless of `\`
+  (as BibTeX does); `\"` doesn't close a quoted value. `Library` = file + undo/redo.
+  Delete drops one blank separator (last entry: keeps the file's ending).
+- `checks.py`: `check_entry`, `check_library` (+ duplicate keys, same DOI, same
+  year + title ratio ≥ 95 between sorted neighbours, stray text on line 1).
+- `search.py`: `index()` once per load/write (~80 ms for 6k), `search()` 1–6 ms.
+- `doi.py`: `https://doi.org/<doi>` with `Accept: application/x-bibtex`; `format.prepare`
+  drops `month`, `issn`, a `url` that is only the DOI, abstract and similar crossref noise.
+- `tui/view.py` (user's call, 2026-12-07): the right panel is never the raw BibTeX. It is a
+  two-column table, field name | readable value, present non-empty fields only, in
+  `format.ORDER`. Authors one per line, title bold, DOI/URL as terminal links. Values go
+  through `text.clean`, which turns LaTeX accents into Unicode (Berm{\'u}dez → Bermúdez);
+  `text.plain`/`fold` strip them again (and ø ł ß æ…) for search and keys.
+- `tui/app.py`: search Input / OptionList (at most 400 shown) / field view + this
+  entry's issues. Writes go through `_write` (error handling); undoable ones
+  through `_change`, which records the entry's key so `u` puts the cursor back on it.
+  `e` runs `$VISUAL`/`$EDITOR`/nvim under `App.suspend()` on a temp file holding the one entry.
+- **No Neovim float (user's call, 2026-12-07).** A floating nvim window over a dimmed picture
+  of Biblio was built and then dropped by the user: it looked nice but blinked on the way in
+  (suspend leaves the alternate screen; LazyVim's bars load late), and plain full-screen nvim
+  is better anyway. Don't re-add it. A true popup would need a terminal emulator inside
+  Textual (pty + pyte), also rejected.
+
+## Testing
+
+- `uv run pytest -q`: core tests (round-trip of a *copy* of the real file, surgical
+  diffs, undo bytes, external-change guard) and Pilot tests on the fixture in `conftest.py`.
+  Tests never touch the real file.
+- Pilot: `/` selects the query, so send `backspace` to clear it, never `ctrl+a`
+  (in an Input it moves the cursor). Stub `app._editor` and `doi.fetch`.
+- Screenshots for the README: CleanShot captures the user takes in Ghostty; ask for them.
+
+## Environment
+
+- Python only via uv (`uv run`, `uv add`), never pip.
+- The user's shell prints a harmless `_uv_dropbox_guard: command not found`; filter it out.
+- `ls`/`rm` are aliased in the user's zsh: use `command ls` / `command rm`.
+- Install: `uv tool install -e ~/Repos/biblio` (editable, like geoterm).

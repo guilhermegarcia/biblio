@@ -1,0 +1,51 @@
+import shutil
+from pathlib import Path
+
+import pytest
+
+REAL = Path.home() / "Repos/typst/references.bib"
+
+# Both styles found in the user's file, a header comment, bare values and nested braces.
+SAMPLE = """\
+%% A header comment
+
+@article{Hayes2009,
+	author       = {Hayes, Bruce and Wilson, Colin},
+	title        = {A {M}aximum {E}ntropy Model of Phonotactics},
+	journal      = {Linguistic Inquiry},
+	year         = {2008},
+	volume       = 39,
+	doi          = {10.1162/ling.2008.39.3.379}
+}
+
+@book{zsiga2013sounds,
+  address = {Chichester, UK},
+  author = {Zsiga, Elizabeth C},
+  publisher = {John Wiley \\& Sons},
+  title = {The sounds of language: An introduction to phonetics and phonology},
+  year = {2024},
+}
+
+@incollection{Berm2001,
+	author       = {Berm{\\'u}dez-Otero, Ricardo},
+	title        = {Underlyingly nonmoraic coda consonants},
+	year         = {2001},
+	pages        = {65--106}
+}
+"""
+
+
+@pytest.fixture
+def bibpath(tmp_path: Path) -> Path:
+    p = tmp_path / "refs.bib"
+    p.write_text(SAMPLE, encoding="utf-8")
+    return p
+
+
+@pytest.fixture
+def realcopy(tmp_path: Path) -> Path:
+    if not REAL.exists():
+        pytest.skip("no ~/Repos/typst/references.bib on this machine")
+    p = tmp_path / "references.bib"
+    shutil.copyfile(REAL, p)
+    return p
