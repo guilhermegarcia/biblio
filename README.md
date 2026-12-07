@@ -13,10 +13,18 @@ rewrites only the entry it touches, so `git diff` shows exactly that entry.
 biblio                      # the TUI on ~/Repos/typst/references.bib
 biblio hayes metrical       # start with a search
 biblio -f other.bib         # another file (or set $BIBLIO_FILE)
-biblio -p 'a:hayes y:2009'  # print matches: key, year, author, title
+biblio -p 'a:hayes y:2009'  # print matches: key, year, author, title (-n N: at most N)
 biblio -j hayes             # the same as JSON (for editor plugins)
 biblio --check              # errors and warnings; --all adds info notes
+biblio -V                   # version
 ```
+
+`--check` exits with 1 when there are errors, so it can guard a commit (a git
+pre-commit hook, CI).
+
+The left pane lists matches (key, year, first author, title); the right pane shows the
+highlighted entry as fields and readable values (LaTeX accents shown as letters,
+authors one per line, DOI and URL clickable), followed by its issues.
 
 ## Search
 
@@ -46,7 +54,7 @@ Terms of 5 letters or fewer match exactly. Longer ones forgive about one typo.
 | `a` | add: a DOI or doi.org link, or empty `Enter` for BibTeX on the clipboard |
 | `dd` | delete (asks first) |
 | `u` `Ctrl-r` | undo / redo |
-| `!` | check panel: `Enter` edits the entry and comes back (fix one after another), `g` goes to it in the list; `e` errors only, `w` warnings only, `a` all, `i` adds info notes; `x` accepts a warning as fine (or takes it back), `A` shows accepted ones |
+| `!` | check panel (below) |
 | `o` | open the DOI or URL |
 | `R` | reload the file from disk |
 | `?` | help |
@@ -82,6 +90,36 @@ yellow `·` one with a warning. `?` explains the marks too.
   - articles without a DOI
   - BibDesk leftovers (`owner`, `date-added`)
 
+### Check panel (`!`)
+
+| Key | Action |
+|---|---|
+| `j` `k` | move |
+| `Enter` | edit the entry; after `:wq` you're back, re-checked, on the next issue |
+| `g` | go to the entry in the main list |
+| `e` `w` `a` | errors only · warnings only · all |
+| `i` | add info notes |
+| `x` | accept a warning as fine, or take an accepted one back (below) |
+| `A` | show accepted items |
+| `Esc` | close |
+
+## Duplicates
+
+Two entries are flagged as probable duplicates when they share a DOI, or the same year
+and (almost) the same title. Look-alikes that are evidently different works are not
+flagged:
+
+- no author in common (a book and a chapter about it with the same title)
+- different DOIs
+- years more than 2 apart (an original and its reprint)
+- different part numbers (Part I, Part II)
+- a thesis and the book or article made from it
+- a manuscript (Ms., ROA, LingBuzz, "under revision") and its published version
+- the same paper in two volumes, with different pages
+
+Anything else that is intentionally separate (e.g. a copy with an abbreviated journal
+name for one style) can be accepted with `x`.
+
 ## Accepting a warning
 
 Not every warning is a mistake: two entries can look alike on purpose, or a
@@ -93,11 +131,22 @@ on one entry: a new problem on the same entry is still flagged. `A` shows accept
 items again, and `x` on one takes the mark back. Errors (missing required fields)
 can't be accepted: fix them.
 
+## Network
+
+Only adding by DOI goes online (to doi.org, which answers with BibTeX). Search,
+checks and writes are all local.
+
 ## Install
 
+Python 3.12+, with [uv](https://docs.astral.sh/uv/):
+
 ```sh
-uv tool install -e ~/Repos/biblio
+uv tool install git+https://github.com/guilhermegarcia/biblio   # from GitHub
+uv tool install -e ~/Repos/biblio                               # a local clone, editable
 ```
+
+The clipboard (`Enter`, `y`, `Y`) and `o` use macOS's `pbcopy` and `open`; elsewhere
+the clipboard falls back to the terminal's (OSC 52).
 
 ## How it was made
 
