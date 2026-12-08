@@ -1,7 +1,7 @@
 [project]
-name = "biblio"
+name = "biblio-tui"
 version = "0.1.0"
-description = "Biblio: a vim-keyed terminal manager for one BibTeX file"
+description = "A vim-keyed terminal manager for one BibTeX file: fuzzy search, add by DOI, checks, surgical writes"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -9,13 +9,33 @@ authors = [
     { name = "Guilherme D. Garcia", email = "guilherme.garcia@lli.ulaval.ca" }
 ]
 requires-python = ">=3.12"
+keywords = ["bibtex", "bibliography", "tui", "textual", "vim", "typst", "latex", "doi"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Text Processing :: Markup :: LaTeX",
+    "Topic :: Utilities",
+]
 dependencies = [
     "rapidfuzz>=3.14.7",
     "textual>=8.2.8",
 ]
 
+[project.urls]
+Homepage = "https://github.com/guilhermegarcia/biblio"
+Issues = "https://github.com/guilhermegarcia/biblio/issues"
+
 [project.scripts]
 biblio = "biblio.cli:main"
+
+[tool.uv.build-backend]
+module-name = "biblio"  # the import name; the distribution is biblio-tui (biblio is taken on PyPI)
 
 [build-system]
 requires = ["uv_build>=0.13.13,<0.14.0"]

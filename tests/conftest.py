@@ -1,9 +1,14 @@
+import os
 import shutil
 from pathlib import Path
 
 import pytest
 
-REAL = Path.home() / "Repos/typst/references.bib"
+from biblio import config
+
+# A real library to round-trip (a copy of it): $BIBLIO_TEST_FILE, else the user's configured file.
+_real = os.environ.get("BIBLIO_TEST_FILE") or config.load().file
+REAL = Path(_real).expanduser() if _real else None
 
 # Both styles found in the user's file, a header comment, bare values and nested braces.
 SAMPLE = """\
@@ -44,8 +49,8 @@ def bibpath(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def realcopy(tmp_path: Path) -> Path:
-    if not REAL.exists():
-        pytest.skip("no ~/Repos/typst/references.bib on this machine")
+    if REAL is None or not REAL.exists():
+        pytest.skip("no real library: set $BIBLIO_TEST_FILE or `file` in the config")
     p = tmp_path / "references.bib"
     shutil.copyfile(REAL, p)
     return p

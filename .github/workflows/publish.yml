@@ -1,0 +1,20 @@
+# Publishes to PyPI when a version tag (v0.2.0…) is pushed.
+# Uses PyPI trusted publishing: no token is stored in the repository.
+name: publish
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  pypi:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run pytest -q
+      - run: uv build
+      - run: uv publish

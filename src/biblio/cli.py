@@ -9,16 +9,27 @@ import sys
 from pathlib import Path
 
 from . import AUTHOR, NAME, __version__
+from . import config
 from .bibfile import Library
 from .checks import ERROR, INFO, check_library
 from .search import index, search
 from .text import clean, first_author
 
-DEFAULT_FILE = "~/Repos/typst/references.bib"
+NO_FILE = """\
+biblio: which .bib file? Pass -f FILE, set $BIBLIO_FILE, or put this line in
+{config}:
+
+    file = "~/path/to/references.bib"
+"""
 
 
-def bib_path(arg: str | None) -> Path:
-    return Path(arg or os.environ.get("BIBLIO_FILE") or DEFAULT_FILE).expanduser()
+def bib_path(arg: str | None, cfg: config.Config, cwd: Path | None = None) -> Path | None:
+    """-f, else $BIBLIO_FILE, else the config's file, else the only .bib in the current folder."""
+    chosen = arg or os.environ.get("BIBLIO_FILE") or cfg.file
+    if chosen:
+        return Path(chosen).expanduser()
+    here = sorted((cwd or Path.cwd()).glob("*.bib"))
+    return here[0] if len(here) == 1 else None
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -26,8 +37,8 @@ def main(argv: list[str] | None = None) -> None:
         prog="biblio",
         description=f"{NAME}: a vim-keyed manager for one BibTeX file. "
                     "Without -p, -j or --check, opens the TUI.",
-        epilog="File: -f, else $BIBLIO_FILE, else ~/Repos/typst/references.bib. "
-               "Examples: biblio · biblio hayes · biblio -p 'a:hayes y:2009' · biblio --check",
+        epilog=f"File: -f, else $BIBLIO_FILE, else `file` in {config.config_path()}, "
+               "else the only .bib in this folder. Examples: biblio · biblio hayes · biblio -p 'a:hayes y:2009' · biblio --check",
     )
     ap.add_argument("query", nargs="*", help="search to start with (same syntax as in the TUI)")
     ap.add_argument("-f", "--file", help="the .bib file")
@@ -39,7 +50,13 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("-V", "--version", action="version", version=f"{NAME} {__version__} by {AUTHOR}")
     args = ap.parse_args(argv)
 
-    path = bib_path(args.file)
+    try:
+        cfg = config.load()
+    except config.ConfigError as err:
+        sys.exit(f"biblio: {err}")
+    path = bib_path(args.file, cfg)
+    if path is None:
+        sys.exit(NO_FILE.format(config=config.config_path()))
     if not path.exists():
         sys.exit(f"biblio: no such file: {path}")
     lib = Library.open(path)
@@ -58,7 +75,7 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     from .tui.app import BiblioApp
-    BiblioApp(lib, query=query).run()
+    BiblioApp(lib, query=query, config=cfg).run()
 
 
 def as_dict(e) -> dict:

@@ -1,16 +1,56 @@
 # Biblio
 
-By **Guilherme D. Garcia**. Built with Claude Code.
+[![tests](https://github.com/guilhermegarcia/biblio/actions/workflows/tests.yml/badge.svg)](https://github.com/guilhermegarcia/biblio/actions/workflows/tests.yml)
+[![PyPI](https://img.shields.io/pypi/v/biblio-tui)](https://pypi.org/project/biblio-tui/)
 
 A vim-keyed terminal manager for **one** BibTeX file. It searches as you type, copies
-`@key` for Typst, adds entries by DOI, edits them in Neovim, deletes with undo, and
-checks the file for missing fields, typos and duplicates.
+a citation (`@key` for Typst, `\cite{key}` for LaTeX, anything you like), adds entries
+by DOI, edits them in your `$EDITOR`, deletes with undo, and checks the file for
+missing fields, typos and duplicates.
 
 Biblio works on the `.bib` file directly: no database, no import, no export. A change
-rewrites only the entry it touches, so `git diff` shows exactly that entry.
+rewrites only the entry it touches, so `git diff` shows exactly that entry. It suits a
+hand-curated, git-tracked `.bib` that you also edit by hand.
+
+By [Guilherme D. Garcia](https://gdgarcia.ca). Built with Claude Code.
+
+## Install
+
+Python 3.12+. With [uv](https://docs.astral.sh/uv/) (recommended) or pipx:
 
 ```sh
-biblio                      # the TUI on ~/Repos/typst/references.bib
+uv tool install biblio-tui      # or: pipx install biblio-tui
+```
+
+The package is `biblio-tui` (the name `biblio` is taken on PyPI); the command is `biblio`.
+The latest code from GitHub:
+
+```sh
+uv tool install git+https://github.com/guilhermegarcia/biblio
+```
+
+## Getting started
+
+Tell Biblio which file is your library, once:
+
+```sh
+mkdir -p ~/.config/biblio
+echo 'file = "~/papers/references.bib"' > ~/.config/biblio/config.toml
+biblio
+```
+
+Without a config, `biblio` opens the only `.bib` in the current folder, if there is
+exactly one. The file is chosen in this order:
+
+1. `-f FILE`
+2. `$BIBLIO_FILE`
+3. `file` in the config
+4. the only `.bib` in the current folder
+
+## Usage
+
+```sh
+biblio                      # the TUI on your library
 biblio hayes metrical       # start with a search
 biblio -f other.bib         # another file (or set $BIBLIO_FILE)
 biblio -p 'a:hayes y:2009'  # print matches: key, year, author, title (-n N: at most N)
@@ -48,9 +88,9 @@ Terms of 5 letters or fewer match exactly. Longer ones forgive about one typo.
 | `/` `Esc` | search box / leave it |
 | `j` `k` `gg` `G` | move |
 | `Ctrl-d` `Ctrl-u` `}` `{` | half a screen down / up |
-| `Enter` | copy `@key` |
+| `Enter` | copy the citation (`@key` unless configured) |
 | `y` `Y` | copy the key / the whole entry |
-| `e` | edit the entry in `$EDITOR` (Neovim) |
+| `e` | edit the entry in `$VISUAL` / `$EDITOR` (else nvim, vim, vi or nano) |
 | `a` | add: a DOI or doi.org link, or empty `Enter` for BibTeX on the clipboard |
 | `dd` | delete (asks first) |
 | `u` `Ctrl-r` | undo / redo |
@@ -136,22 +176,57 @@ can't be accepted: fix them.
 Only adding by DOI goes online (to doi.org, which answers with BibTeX). Search,
 checks and writes are all local.
 
-## Install
+## Configuration
 
-Python 3.12+, with [uv](https://docs.astral.sh/uv/):
+`~/.config/biblio/config.toml` (or `$XDG_CONFIG_HOME/biblio/config.toml`; on Windows
+`%APPDATA%\biblio\config.toml`). Both settings are optional:
 
-```sh
-uv tool install git+https://github.com/guilhermegarcia/biblio   # from GitHub
-uv tool install -e ~/Repos/biblio                               # a local clone, editable
+```toml
+file = "~/papers/references.bib"   # your library
+cite = '\cite{{key}}'              # what Enter copies; {key} is the entry's key
 ```
 
-The clipboard (`Enter`, `y`, `Y`) and `o` use macOS's `pbcopy` and `open`; elsewhere
-the clipboard falls back to the terminal's (OSC 52).
+Some `cite` values: `"@{key}"` (Typst, the default), `'\cite{{key}}'` (LaTeX),
+`"[@{key}]"` (Pandoc, Quarto). Use single quotes in TOML when the value has a backslash.
+
+## Platforms
+
+macOS and Linux. Windows is untested.
+
+| | macOS | Linux |
+|---|---|---|
+| clipboard (`Enter`, `y`, `Y`, add from clipboard) | `pbcopy` / `pbpaste` | `wl-copy` / `wl-paste` (Wayland), `xclip` or `xsel` (X11) |
+| `o` (open the DOI or URL) | `open` | `xdg-open` |
+
+Without a clipboard tool, copying goes through the terminal (OSC 52, supported by
+most modern terminals); adding from the clipboard then needs one of the tools above.
+
+## Editor integration
+
+`biblio -j QUERY` prints matches as JSON (`key`, `type`, `year`, `author`, `title`,
+`journal`, `doi`, `line`), so an editor plugin can offer citations from the same file.
+
+## Performance
+
+Tested on a 6,000-entry file: loading and indexing take about 80 ms, a search
+1 to 6 ms. The list shows the first 400 matches and the count of all of them.
+
+## Development
+
+```sh
+git clone https://github.com/guilhermegarcia/biblio && cd biblio
+uv run pytest -q          # tests never touch your library
+uv run biblio -f some.bib
+uv tool install -e .      # the `biblio` command, from this clone
+```
+
+`BIBLIO_TEST_FILE=path/to/big.bib uv run pytest` adds a byte-exact round-trip of a
+copy of a real file (by default, your configured `file`).
 
 ## How it was made
 
 Designed by Guilherme D. Garcia and built with [Claude Code](https://claude.com/claude-code),
-as a sibling of Conjugo and Lexis: same Textual skeleton, keys and theme.
+with [Textual](https://textual.textualize.io/) and [RapidFuzz](https://github.com/rapidfuzz/RapidFuzz).
 
 ## License
 

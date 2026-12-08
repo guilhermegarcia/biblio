@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import shlex
-import shutil
 import subprocess
 import tempfile
 import time
@@ -21,8 +18,9 @@ from textual.timer import Timer
 from textual.widgets import Footer, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
-from .. import NAME, doi
+from .. import NAME, doi, system
 from ..bibfile import DuplicateKey, Entry, ExternalChange, Library, parse_entry
+from ..config import Config
 from ..checks import check_entry, check_library
 from ..format import prepare
 from ..search import index, search
@@ -66,9 +64,10 @@ class BiblioApp(App):
         Binding("ctrl+q", "hard_quit", "Quit", show=False, priority=True),
     ]
 
-    def __init__(self, lib: Library, query: str = ""):
+    def __init__(self, lib: Library, query: str = "", config: Config | None = None):
         super().__init__()
         self.lib = lib
+        self.config = config or Config()
         self.initial_query = query
         self.rows = index(lib.entries)
         self.hits: list[Entry] = []
@@ -292,13 +291,12 @@ class BiblioApp(App):
 
     # ------------------------------------------------------------ edit in $EDITOR
     def _editor(self, text: str, name: str) -> str | None:
-        """Open `text` in $EDITOR (nvim by default); return what was saved, None if unchanged."""
-        editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "nvim"
+        """Open `text` in $VISUAL/$EDITOR (else nvim, vim…); return what was saved, None if unchanged."""
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / f"{name}.bib"
             path.write_text(text + "\n", encoding="utf-8")
             with self.suspend():
-                subprocess.run([*shlex.split(editor), str(path)], check=False)
+                subprocess.run([*system.editor(), str(path)], check=False)
             self._set_window_title()
             new = path.read_text(encoding="utf-8").strip()
         return None if new == text.strip() else new
@@ -329,7 +327,10 @@ class BiblioApp(App):
         if not value:
             return
         if value == "\0clipboard":
-            text = subprocess.run(["pbpaste"], capture_output=True, text=True).stdout if shutil.which("pbpaste") else ""
+            text = system.paste()
+            if text is None:
+                self.notify("no clipboard tool found (wl-paste, xclip or xsel)", severity="warning")
+                return
             if "@" not in text:
                 self.notify("no BibTeX on the clipboard", severity="warning")
                 return
@@ -438,12 +439,13 @@ class BiblioApp(App):
         if not url:
             self.notify("no DOI or URL", timeout=1.5)
             return
-        subprocess.run(["open", url], check=False)
+        system.open_url(url)
 
     def action_cite(self) -> None:
         if self.current:
-            self._to_clipboard(f"@{self.current.key}")
-            self.notify(f"copied @{self.current.key}", timeout=1.5)
+            cite = self.config.citation(self.current.key)
+            self._to_clipboard(cite)
+            self.notify(f"copied {cite}", timeout=1.5, markup=False)
 
     def action_copy_key(self) -> None:
         if self.current:
@@ -456,10 +458,8 @@ class BiblioApp(App):
             self.notify(f"copied the {self.current.key} entry", timeout=1.5)
 
     def _to_clipboard(self, text: str) -> None:
-        if shutil.which("pbcopy"):
-            subprocess.run(["pbcopy"], input=text.encode(), check=False)
-        else:
-            self.copy_to_clipboard(text)
+        if not system.copy(text):
+            self.copy_to_clipboard(text)  # OSC 52: the terminal's clipboard
 
     # ------------------------------------------------------------ motions, focus, quit
     def _second_of(self, key: str) -> bool:

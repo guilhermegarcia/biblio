@@ -1,8 +1,8 @@
 # biblio: notes for Claude
 
-**Biblio** (command `biblio`, package/repo `biblio`), by Guilherme D. Garcia: a Textual TUI
-plus a `-p`/`-j`/`--check` CLI for one BibTeX file, by default
-`~/Repos/typst/references.bib` (`-f`, `$BIBLIO_FILE`). It is a sibling of conj and lexis
+**Biblio** (command `biblio`, import package and repo `biblio`, PyPI distribution `biblio-tui`),
+by Guilherme D. Garcia: a Textual TUI plus a `-p`/`-j`/`--check` CLI for one BibTeX file.
+The user's file is `~/Repos/typst/references.bib`, set in `~/.config/biblio/config.toml`. It is a sibling of conj and lexis
 (`~/Repos/conj`, `~/Repos/lexis`): same app skeleton (`QuitScreen`, `check_action` +
 `TYPING_ACTIONS`, `_second_of` chords, tokyo-night with live theme preview, OSC 2 window
 title, compact footer within 80 columns, `tui/layout.py` copied as is). Keep them in step.
@@ -26,7 +26,14 @@ User-facing docs: README.md. This file records decisions and pitfalls.
   `^keyprefix`, `@key`. Terms ≤ 5 letters match exactly (`pater` fuzzy hit 892 entries);
   longer ones use `partial_ratio` ≥ 85 (≤ 8 letters) or 80. Ranking bonus: first
   author's surname > key prefix > any author. Empty query: newest (end of file) first.
-- **Name:** `biblio`. PyPI `biblio` is taken: publish under another distribution name if ever.
+- **Name:** `biblio`. PyPI `biblio` and `bibtui` are taken: the distribution is `biblio-tui`
+  (user's call, 2026-12-07); `version("biblio-tui")` in `__init__.py` must match it.
+- **Public and generic (user's call, 2026-12-07).** Nothing may depend on the author's machine:
+  no personal default path. The file is `-f` > `$BIBLIO_FILE` > `file` in `config.toml`
+  (`config.py`, XDG) > the only `.bib` in the cwd > an error that says how to set it.
+  `cite` in the config is the template Enter copies (`{key}`, filled with `str.replace`, not
+  `format`: LaTeX braces); default `@{key}`. OS differences (clipboard, opening links, editor
+  fallback) live in `system.py`: pbcopy / wl-copy / xclip / xsel / clip.exe, then OSC 52.
 
 ## Architecture
 
@@ -73,7 +80,8 @@ User-facing docs: README.md. This file records decisions and pitfalls.
 
 ## Testing
 
-- `uv run pytest -q`: core tests (round-trip of a *copy* of the real file, surgical
+- `uv run pytest -q`: core tests (round-trip of a *copy* of the real file, found through
+  `$BIBLIO_TEST_FILE` or the config's `file`, skipped if neither; surgical
   diffs, undo bytes, external-change guard) and Pilot tests on the fixture in `conftest.py`.
   Tests never touch the real file.
 - Pilot: `/` selects the query, so send `backspace` to clear it, never `ctrl+a`
@@ -86,3 +94,6 @@ User-facing docs: README.md. This file records decisions and pitfalls.
 - The user's shell prints a harmless `_uv_dropbox_guard: command not found`; filter it out.
 - `ls`/`rm` are aliased in the user's zsh: use `command ls` / `command rm`.
 - Install: `uv tool install -e ~/Repos/biblio` (editable, like geoterm).
+- CI: `.github/workflows/tests.yml` (ubuntu + macos, 3.12/3.13). Release: bump with
+  `uv version --bump`, tag `vX.Y.Z`, push the tag: `publish.yml` uploads through PyPI trusted
+  publishing (environment `pypi`).

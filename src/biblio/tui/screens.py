@@ -240,8 +240,8 @@ HELP = f"""\
 [b]Keys[/b]
   /  Esc       search box / leave it        j k  gg G          move
                                             ^d ^u  }}  {{        half a screen down / up
-  Enter        copy @key (for Typst)        y  Y               copy key / whole entry
-  e            edit in $EDITOR (nvim)       a                  add by DOI or clipboard
+  Enter        copy the citation (@key)     y  Y               copy key / whole entry
+  e            edit in $EDITOR              a                  add by DOI or clipboard
   dd           delete (asks first)          u  ^r              undo / redo
   !            check: missing fields, typos, duplicates
                (there: Enter edit · g go to · e errors · w warnings · a all · i info
