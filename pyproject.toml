@@ -1,7 +1,7 @@
 [project]
 name = "biblio-tui"
 version = "0.1.0"
-description = "A vim-keyed terminal manager for one BibTeX file: fuzzy search, add by DOI, checks, surgical writes"
+description = "A vim-keyed terminal manager for BibTeX files: fuzzy search, add by DOI or paste, checks, surgical writes"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
