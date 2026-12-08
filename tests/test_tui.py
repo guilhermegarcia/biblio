@@ -257,3 +257,17 @@ def test_issues_panel_x_refuses_errors(bibpath):
             await pilot.pause()
             assert app.lib.accepted == set() and app.screen.shown
     run(go())
+
+
+@pytest.mark.parametrize("size", [(80, 24), (118, 46), (160, 50)])
+def test_help_fits_the_screen(bibpath, size):
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test(size=size) as pilot:
+            await pilot.press("escape", "question_mark")
+            await pilot.pause()
+            box = app.screen.query_one(".help")
+            assert 0 < box.region.width <= size[0] and 0 < box.region.height <= size[1]
+            await pilot.press("j", "escape")
+            assert app.screen is app.screen_stack[0]
+    run(go())

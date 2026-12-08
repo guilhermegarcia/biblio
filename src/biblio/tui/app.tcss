@@ -148,3 +148,10 @@ QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen, SettingsScreen {
 #add-file {
     margin: 0 0 1 0;
 }
+
+/* help (?): its size is measured in HelpScreen.compose */
+
+.dialog.help > Static {
+    width: auto;
+    height: auto;
+}

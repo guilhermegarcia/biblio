@@ -114,3 +114,8 @@ User-facing docs: README.md. This file records decisions and pitfalls.
   every other binding is `show=False` and listed in `?`. Differs from conj/lexis on purpose.
 - **Three copy keys stay (user's call, 2026-12-08):** `Enter` the citation in the configured
   style, `y` the bare key, `Y` the whole entry (a paper's own .bib, a coauthor). Don't trim.
+- **Help screen (user's call, 2026-12-08):** bordered Rich tables (`screens.help_view`): Keys
+  grouped Move/Search/Copy/Change/More, then Search, Check panel, Marks. Side by side when the
+  measured width fits (about 105 columns; the user's terminal is about 118), else stacked and
+  scrollable (j/k). The dialog size is measured with Rich in `HelpScreen.compose`, because a
+  VerticalScroll with `auto` size collapses to nothing.

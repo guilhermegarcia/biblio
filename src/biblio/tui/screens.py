@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import io
 from collections.abc import Callable
 from pathlib import Path
 
+from rich import box
+from rich.console import Console, Group
+from rich.measure import Measurement
+from rich.table import Table
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
@@ -230,43 +235,98 @@ class IssuesScreen(ModalScreen[str]):
         self.dismiss("")
 
 
-HELP = f"""\
-[b $accent]{NAME}[/] [dim]{__version__}[/dim] · a vim-keyed manager for one BibTeX file
-[dim]by {AUTHOR} • {WEBSITE} • Built with Claude Code[/dim]
+BORDER = "#565f89"
+KEY = "bold #e0af68"
+GROUP = "#7aa2f7"
 
-[b]Search[/b] (terms are ANDed, like fzf)
-  hayes metrical   fuzzy, over key, authors, title, year, journal
-  a:  t:  y:  j:  k:   author · title · year · journal/booktitle · key
-  'exact   exact substring      ^Hay   key starts with      @Hayes2009   that key
 
-[b]Keys[/b]
-  /  Esc       search box / leave it        j k  gg G          move
-                                            ^d ^u  }}  {{        half a screen down / up
-  Enter        copy the citation (@key)     y  Y               copy key / whole entry
-  e            edit in $EDITOR              a                  add by DOI or clipboard
-  dd           delete (asks first)          u  ^r              undo / redo
-  !            check: missing fields, typos, duplicates
-               (there: Enter edit · g go to · e errors · w warnings · a all · i info
-                x accept a warning as fine (or take it back) · A show accepted)
-  o            open the DOI / URL           R                  reload from disk
-  ,            settings: citation style, .bib files
-  ?            this help                    q  ^q              quit (ask / at once)
+def _table(title: str, head: tuple[str, ...], groups: list[tuple[str, list[tuple[str, str]]]]) -> Table:
+    """A bordered table; each group's rows end with a line. An empty group name: no group column."""
+    grouped = any(name for name, _ in groups)
+    t = Table(title=f"[b]{title}[/b]", title_justify="left", box=box.ROUNDED, border_style=BORDER,
+              header_style="dim", show_header=bool(head), expand=False, padding=(0, 1))
+    if grouped:
+        t.add_column(style=GROUP, no_wrap=True)
+    for n, h in enumerate(head):
+        t.add_column(h, style=KEY if n == 0 else "", no_wrap=n == 0)
+    for name, rows in groups:
+        for i, row in enumerate(rows):
+            t.add_row(*((name if i == 0 else "",) if grouped else ()), *row)
+        t.add_section()
+    return t
 
-[b]Marks in the list[/b]
-  [bold #f7768e]●[/]  error: a required field is missing (or the entry can't be read)
-  [#e0af68]·[/]  warning: a likely typo in a field name, a non-standard type, an odd year, a probable duplicate
-     no mark: nothing to fix ([b]![/b] lists everything; [b]i[/b] there adds info notes like "no DOI")
 
-Every change is written to the file at once (only that entry's lines change).
-If the file changed on disk (Neovim, git), Biblio refuses to write and offers a reload.
-"""
+KEYS = _table("Keys", (), [
+    ("Move", [("j k  ↓ ↑", "down / up"), ("gg  G", "top / bottom"), ("^d ^u  } {", "half a screen")]),
+    ("Search", [("/", "search box"), ("Esc", "leave it")]),
+    ("Copy", [("Enter", "the citation (style: ,)"), ("y", "the key"), ("Y", "the whole entry")]),
+    ("Change", [("e", "edit in $EDITOR"), ("a", "add (DOI or clipboard)"),
+                ("dd", "delete (asks first)"), ("u  ^r", "undo / redo")]),
+    ("More", [("!", "check panel (below)"), ("o", "open the DOI / URL"), ("R", "reload from disk"),
+              (",", "settings (style, files)"), ("?", "this help"),
+              ("q  ^q", "quit (asks / at once)")]),
+])
+SEARCH = _table("Search", (), [("", [
+    ("hayes metrical", "fuzzy, all terms"),
+    ("a: t: y:", "author, title, year"),
+    ("j: k:", "journal, key"),
+    ("'exact", "exact substring"),
+    ("^Hay", "key starts with"),
+    ("@Hayes2009", "that key"),
+])])
+CHECK = _table("Check panel (!)", (), [("", [
+    ("Enter", "edit, then come back"),
+    ("g", "go to it in the list"),
+    ("e  w  a", "errors · warnings · all"),
+    ("i", "add info notes"),
+    ("x", "accept a warning (again: undo)"),
+    ("A", "show accepted ones"),
+])])
+MARKS = _table("Marks in the list", (), [("", [
+    (Text("●", SEVERITY_STYLE[ERROR]), "error: required field missing"),
+    (Text("·", SEVERITY_STYLE[WARNING]), "warning: typo, odd type, duplicate…"),
+])])
+
+
+def help_view(wide: bool) -> Group:
+    head = Text.from_markup(
+        f"[bold #ff9e64]{NAME}[/] [dim]{__version__}[/dim] · a vim-keyed manager for BibTeX files\n"
+        f"[dim]by {AUTHOR} • {WEBSITE} • Built with Claude Code[/dim]\n")
+    foot = Text("\nEvery change is written at once; only that entry's lines change. If a file changed\n"
+                "on disk (Neovim, git), Biblio refuses to write and offers a reload.", "dim")
+    right = Group(SEARCH, CHECK, MARKS)
+    if wide:
+        grid = Table.grid(padding=(0, 2))
+        grid.add_row(KEYS, right)
+        return Group(head, grid, foot)
+    return Group(head, KEYS, right, foot)
 
 
 class HelpScreen(ModalScreen[None]):
-    BINDINGS = [Binding("escape,q,question_mark", "close", "Close")]
+    BINDINGS = [
+        Binding("escape,q,question_mark", "close", "Close"),
+        Binding("j,down", "scroll(1)", "Down", show=False),
+        Binding("k,up", "scroll(-1)", "Up", show=False),
+    ]
 
     def compose(self) -> ComposeResult:
-        yield Static(HELP, classes="dialog")
+        # A scroll container can't size itself to its content: measure the tables with Rich.
+        screen_w, screen_h = self.app.size
+        console = Console(width=max(40, screen_w - 10), color_system=None, file=io.StringIO())
+        view = help_view(wide=True)  # side by side if it fits, else one under the other
+        width = Measurement.get(console, console.options, view).maximum
+        if width + 10 > screen_w:
+            view = help_view(wide=False)
+            width = Measurement.get(console, console.options, view).maximum
+        height = len(console.render_lines(view, console.options.update_width(width), pad=False))
+        box_ = VerticalScroll(classes="dialog help")
+        box_.styles.width = min(width + 8, screen_w - 2)  # padding 3 + border 1, each side
+        box_.styles.height = min(height + 4, screen_h - 2)
+        with box_:
+            yield Static(view)
+
+    def action_scroll(self, rows: int) -> None:
+        self.query_one(VerticalScroll).scroll_relative(y=rows, animate=False)
 
     def action_close(self) -> None:
         self.dismiss(None)
