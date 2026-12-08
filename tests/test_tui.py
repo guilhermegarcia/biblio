@@ -271,3 +271,17 @@ def test_help_fits_the_screen(bibpath, size):
             await pilot.press("j", "escape")
             assert app.screen is app.screen_stack[0]
     run(go())
+
+
+def test_link_underline_stops_at_the_text():
+    import io
+    from rich.console import Console
+    from biblio.bibfile import parse_entry
+    from biblio.tui.view import entry_view
+    e = parse_entry("@misc{K,\n\ttitle = {A rather long title so the value column is wide},\n"
+                    "\tdoi = {10.1/x},\n\tyear = {2020}\n}")
+    console = Console(width=100, file=io.StringIO(), force_terminal=True, color_system="truecolor")
+    lines = console.render_lines(entry_view(e), console.options, pad=False)
+    doi = next(line for line in lines if "10.1/x" in "".join(s.text for s in line))
+    underlined = "".join(s.text for s in doi if s.style and s.style.underline)
+    assert underlined == "10.1/x"

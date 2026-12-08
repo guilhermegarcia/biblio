@@ -22,7 +22,9 @@ def _value(name: str, raw: str) -> Text:
     text = clean(raw)
     if name in LINKS and text:
         target = LINKS[name].format(text.removeprefix("https://doi.org/"))
-        return Text(text, style=f"underline {VALUE_STYLE} link {target}")
+        # A span, not the Text's base style: Rich paints a base style across the cell's
+        # padding too, which drew the underline far past the link.
+        return Text.assemble((text, f"underline {VALUE_STYLE} link {target}"))
     if name == "title":
         return Text(text, style=f"bold {VALUE_STYLE}")
     return Text(text, style=VALUE_STYLE)
