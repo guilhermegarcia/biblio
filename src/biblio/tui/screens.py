@@ -265,7 +265,7 @@ KEYS = _table("Keys", (), [
     ("Change", [("e", "edit in $EDITOR"), ("a", "add (DOI or clipboard)"),
                 ("dd", "delete (asks first)"), ("u  ^r", "undo / redo")]),
     ("More", [("!", "check panel (below)"), ("o", "open the DOI / URL"), ("R", "reload from disk"),
-              (", (comma)", "settings (style, files)"), ("?", "this help"),
+              (", (comma)", "settings (style, layout…)"), ("?", "this help"),
               ("q  ^q", "quit (asks / at once)")]),
 ])
 SEARCH = _table("Search", (), [("", [

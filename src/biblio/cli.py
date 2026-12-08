@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--check", action="store_true", help="report missing/suspect fields and duplicates")
     ap.add_argument("--all", action="store_true", help="with --check: include info-level notes")
     ap.add_argument("--settings", action="store_true",
-                    help="choose the citation style (Typst, LaTeX…) and the .bib files (also , in the TUI)")
+                    help="choose the citation style (Typst, LaTeX…), the layout and the .bib files (also , in the TUI)")
     ap.add_argument("-V", "--version", action="version", version=f"{NAME} {__version__} by {AUTHOR}")
     args = ap.parse_args(argv)
 

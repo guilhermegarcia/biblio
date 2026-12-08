@@ -1,7 +1,6 @@
 # Biblio
 
 [![tests](https://github.com/guilhermegarcia/biblio/actions/workflows/tests.yml/badge.svg)](https://github.com/guilhermegarcia/biblio/actions/workflows/tests.yml)
-[![PyPI](https://img.shields.io/pypi/v/biblio-tui)](https://pypi.org/project/biblio-tui/)
 
 A vim-keyed terminal manager for BibTeX files. It searches as you type, copies
 a citation (`@key` for Typst, `\cite{key}` for LaTeX, anything you like), adds entries
@@ -12,26 +11,22 @@ Biblio works on the `.bib` file directly: no database, no import, no export. A c
 rewrites only the entry it touches, so `git diff` shows exactly that entry. It suits a
 hand-curated, git-tracked `.bib` that you also edit by hand.
 
-By [Guilherme D. Garcia](https://gdgarcia.ca). Built with Claude Code.
+By [Guilherme D. Garcia](https://gdgarcia.ca).
 
 ## Install
 
 Python 3.12+. With [uv](https://docs.astral.sh/uv/) (recommended) or pipx:
 
 ```sh
-uv tool install biblio-tui      # or: pipx install biblio-tui
-```
-
-The package is `biblio-tui` (the name `biblio` is taken on PyPI); the command is `biblio`.
-The latest code from GitHub:
-
-```sh
 uv tool install git+https://github.com/guilhermegarcia/biblio
+# or: pipx install git+https://github.com/guilhermegarcia/biblio
 ```
+
+The command is `biblio`. Update with `uv tool upgrade biblio-tui`.
 
 ## Getting started
 
-Run `biblio`. The first time, it asks for two things:
+Run `biblio`. The first time, it asks for three things:
 
 - **the citation style**: what `Enter` copies (Typst `@key`, LaTeX `\cite{key}`, or
   Pandoc/Quarto `[@key]`)
@@ -66,15 +61,15 @@ biblio -f other.bib         # other files (-f again for several, or set $BIBLIO_
 biblio -p 'a:hayes y:2009'  # print matches: key, year, author, title (-n N: at most N)
 biblio -j hayes             # the same as JSON (for editor plugins)
 biblio --check              # errors and warnings; --all adds info notes
-biblio --settings           # citation style and .bib files (also , in the TUI)
+biblio --settings           # citation style, layout and .bib files (also , in the TUI)
 biblio -V                   # version
 ```
 
 `--check` exits with 1 when there are errors, so it can guard a commit (a git
 pre-commit hook, CI).
 
-The left pane lists matches (key, year, first author, title); the right pane shows the
-highlighted entry as fields and readable values (LaTeX accents shown as letters,
+The list shows matches (key, year, first author, title); next to it (or below it: see
+*Configuration*) the highlighted entry appears as fields and readable values (LaTeX accents shown as letters,
 authors one per line, DOI and URL clickable), followed by its issues.
 
 ## Search
@@ -108,7 +103,7 @@ Terms of 5 letters or fewer match exactly. Longer ones forgive about one typo.
 | `!` | check panel (below) |
 | `o` | open the DOI or URL |
 | `R` | reload the files from disk |
-| `,` | settings: citation style, `.bib` files |
+| `,` | settings: citation style, layout, `.bib` files |
 | `Ctrl-p` | menu (`j`/`k`, `Enter`): settings, check, theme (previewed as you move; your choice is saved), reload, help, quit |
 | `?` | help |
 | `q` `Ctrl-q` | quit (asks / at once) |
@@ -239,7 +234,7 @@ uv tool install -e .      # the `biblio` command, from this clone
 ```
 
 `BIBLIO_TEST_FILE=path/to/big.bib uv run pytest` adds a byte-exact round-trip of a
-copy of a real file (by default, your configured `file`).
+copy of a real file (by default, the first of your configured `files`).
 
 ## How it was made
 
