@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from rich.text import Text
@@ -169,7 +170,7 @@ class SettingsScreen(ModalScreen[Config | None]):
         for f in self.files:
             if not f.exists():
                 f.write_text("", encoding="utf-8")
-        self.dismiss(Config(files=tuple(self.files), cite=cite))
+        self.dismiss(replace(self.config, files=tuple(self.files), cite=cite))  # keeps the theme
 
     def action_cancel(self) -> None:
         self.dismiss(None)
@@ -190,5 +191,5 @@ class SetupApp(App[Config | None]):
         self.first_run = first_run
 
     def on_mount(self) -> None:
-        self.theme = "tokyo-night"
+        self.theme = self.config.theme if self.config.theme in self.available_themes else "tokyo-night"
         self.push_screen(SettingsScreen(self.config, first_run=self.first_run), self.exit)

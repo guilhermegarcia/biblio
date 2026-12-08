@@ -5,15 +5,18 @@ from __future__ import annotations
 import subprocess
 import tempfile
 import time
+from collections.abc import Iterable
+from dataclasses import replace
 from pathlib import Path
 
 from rich.console import Group
 from rich.text import Text
 from textual import events, on, work
-from textual.app import App, ComposeResult
+from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
 from textual.command import CommandPalette
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.screen import Screen
 from textual.timer import Timer
 from textual.widgets import Footer, Input, OptionList, Static
 from textual.widgets.option_list import Option
@@ -103,7 +106,7 @@ class BiblioApp(App):
             self._driver.write(f"\x1b]2;{NAME}\x07")
 
     def on_mount(self) -> None:
-        self.theme = THEME
+        self.theme = self.config.theme if self.config.theme in self.available_themes else THEME
         self._set_window_title()
         box = self.query_one("#search", Input)
         if self.initial_query:
@@ -134,7 +137,21 @@ class BiblioApp(App):
             return
         if not event.option_selected:
             self.theme = self._theme_before
+        elif self.theme != self.config.theme:
+            self._save_config(replace(self.config, theme=self.theme), f"theme {self.theme} saved")
         self._theme_before = None
+
+    # Ctrl-p: Biblio's own commands first, then Textual's useful ones.
+    DROPPED_COMMANDS = {"Keys", "Maximize", "Minimize"}  # Keys repeats ?; one pane is not worth maximizing
+
+    def get_system_commands(self, screen: Screen) -> Iterable[SystemCommand]:
+        yield SystemCommand("Settings", "citation style and .bib files (also ,)", self.action_settings)
+        yield SystemCommand("Check", "missing fields, typos, duplicates (also !)", self.action_issues)
+        yield SystemCommand("Reload", "read the files from disk again (also R)", self.action_reload)
+        yield SystemCommand("Help", "every key (also ?)", self.action_help)
+        for command in super().get_system_commands(screen):
+            if command.title not in self.DROPPED_COMMANDS:
+                yield command
 
     # ------------------------------------------------------------ search
     @on(Input.Changed, "#search")
@@ -515,18 +532,25 @@ class BiblioApp(App):
     def action_settings(self) -> None:
         self.push_screen(SettingsScreen(self.config), self._settings_saved)
 
+    def _save_config(self, new: Config, done: str = "") -> bool:
+        try:
+            settings.save(new)
+        except OSError as err:
+            self.notify(f"settings not saved: {err}", severity="error")
+            return False
+        self.config = new
+        if done:
+            self.notify(done, timeout=2)
+        return True
+
     def _settings_saved(self, new: Config | None) -> None:
         if new is None:
             return
-        try:
-            where = settings.save(new)
-        except OSError as err:
-            self.notify(f"settings not saved: {err}", severity="error")
+        old = self.config
+        if not self._save_config(new):
             return
-        files_changed = new.files != self.config.files
-        self.config = new
-        if not files_changed:
-            self.notify(f"saved {settings.tilde(where)}", timeout=2)
+        if new.files == old.files:
+            self.notify(f"saved {settings.tilde(settings.config_path())}", timeout=2)
             return
         if not self.files_from_config:
             self.notify("saved; this session keeps the files from -f / $BIBLIO_FILE", timeout=4)

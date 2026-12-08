@@ -119,3 +119,8 @@ User-facing docs: README.md. This file records decisions and pitfalls.
   measured width fits (about 105 columns; the user's terminal is about 118), else stacked and
   scrollable (j/k). The dialog size is measured with Rich in `HelpScreen.compose`, because a
   VerticalScroll with `auto` size collapses to nothing.
+- **Ctrl-p kept, made useful (user's call, 2026-12-08):** the palette leads with Biblio's own
+  commands (Settings, Check, Reload, Help: `get_system_commands`), drops Textual's Keys and
+  Maximize, keeps Theme (live preview as in conj), Quit, Screenshot. The chosen theme is saved
+  to the config (`theme`), restored on start; `SettingsScreen` saves with `dataclasses.replace`
+  so it keeps the theme. Help lists `^p`.

@@ -115,7 +115,8 @@ def test_settings_screen_adds_files_and_style(bibpath, tmp_path, monkeypatch):
     other.write_text("@book{Other2020,\n\ttitle = {Other},\n\tyear = {2020}\n}\n", encoding="utf-8")
 
     async def go():
-        app = BiblioApp(Library.open(bibpath), config=Config(files=(bibpath,)), files_from_config=True)
+        app = BiblioApp(Library.open(bibpath), config=Config(files=(bibpath,), theme="nord"),
+                        files_from_config=True)
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.press("escape", "comma")
             await pilot.pause()
@@ -132,4 +133,35 @@ def test_settings_screen_adds_files_and_style(bibpath, tmp_path, monkeypatch):
         assert app.config.files == (bibpath, other)
         assert "Other2020" in app.lib.keys() and "Hayes2009" in app.lib.keys()
         assert config.load().files == (bibpath, other)
+        assert config.load().theme == "nord"  # saving settings keeps the theme
+    asyncio.run(go())
+
+
+def test_palette_has_biblio_commands(bibpath):
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test(size=(100, 30)):
+            titles = [c.title for c in app.get_system_commands(app.screen)]
+        assert titles[:4] == ["Settings", "Check", "Reload", "Help"]
+        assert "Theme" in titles and "Keys" not in titles and "Maximize" not in titles
+    asyncio.run(go())
+
+
+def test_theme_is_saved_and_restored(bibpath, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr(config.sys, "platform", "linux")
+    closed = type("Closed", (), {"option_selected": True})()
+
+    async def go():
+        app = BiblioApp(Library.open(bibpath), config=Config(files=(bibpath,)))
+        async with app.run_test(size=(100, 30)):
+            assert app.theme == "tokyo-night"
+            app._theme_before = app.theme   # as Ctrl-p → Theme does
+            app.theme = "nord"              # highlighted in the palette
+            app._end_theme_preview(closed)  # Enter
+        assert config.load().theme == "nord"
+        assert config.load().files == (bibpath,)  # the rest of the config kept
+        app = BiblioApp(Library.open(bibpath), config=config.load())
+        async with app.run_test(size=(100, 30)):
+            assert app.theme == "nord"
     asyncio.run(go())

@@ -4,6 +4,7 @@
 
     files = ["~/papers/references.bib", "~/papers/extra.bib"]   # searched together; new entries go to the first
     cite = '\\cite{{key}}'   # what Enter copies; {key} is the entry's key (default @{key})
+    theme = "tokyo-night"    # chosen with Ctrl-p → Theme; saved automatically
 
 `file = "…"` (one file) is accepted too.
 """
@@ -18,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_CITE = "@{key}"
+DEFAULT_THEME = "tokyo-night"  # Textual's port of tokyonight
 # The choices offered in the settings screen; any other template can be written by hand.
 CITE_STYLES = {
     "Typst": "@{key}",
@@ -34,6 +36,7 @@ class ConfigError(Exception):
 class Config:
     files: tuple[Path, ...] = ()
     cite: str = DEFAULT_CITE
+    theme: str = DEFAULT_THEME
 
     def citation(self, key: str) -> str:
         # str.replace, not str.format: LaTeX templates are full of braces.
@@ -57,7 +60,7 @@ def load(path: Path | None = None) -> Config:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as err:
         raise ConfigError(f"{path}: {err}") from err
-    unknown = set(data) - {"file", "files", "cite"}
+    unknown = set(data) - {"file", "files", "cite", "theme"}
     if unknown:
         raise ConfigError(f"{path}: unknown setting(s): {', '.join(sorted(unknown))}")
     if "file" in data and "files" in data:
@@ -68,7 +71,10 @@ def load(path: Path | None = None) -> Config:
     cite = data.get("cite", DEFAULT_CITE)
     if not isinstance(cite, str) or "{key}" not in cite:
         raise ConfigError(f"{path}: cite must be a string containing {{key}}")
-    return Config(files=tuple(Path(f).expanduser() for f in files), cite=cite)
+    theme = data.get("theme", DEFAULT_THEME)
+    if not isinstance(theme, str) or not theme:
+        raise ConfigError(f"{path}: theme must be a theme's name")
+    return Config(files=tuple(Path(f).expanduser() for f in files), cite=cite, theme=theme)
 
 
 def tilde(path: Path) -> str:
@@ -90,6 +96,8 @@ def save(cfg: Config, path: Path | None = None) -> Path:
         "files = [" + ", ".join(q(tilde(f)) for f in cfg.files) + "]",
         "# cite: what Enter copies; {key} is the entry's key.",
         f"cite = {q(cfg.cite)}",
+        "# theme: chosen with Ctrl-p → Theme in Biblio.",
+        f"theme = {q(cfg.theme)}",
         "",
     ]
     path.write_text("\n".join(lines), encoding="utf-8")

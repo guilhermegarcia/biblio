@@ -108,6 +108,7 @@ Terms of 5 letters or fewer match exactly. Longer ones forgive about one typo.
 | `o` | open the DOI or URL |
 | `R` | reload the files from disk |
 | `,` | settings: citation style, `.bib` files |
+| `Ctrl-p` | commands: settings, check, reload, help, theme (the colours, previewed as you move; your choice is saved) |
 | `?` | help |
 | `q` `Ctrl-q` | quit (asks / at once) |
 
@@ -196,11 +197,13 @@ It is plain TOML, so you can also edit it by hand or keep it in your dotfiles:
 ```toml
 files = ["~/papers/references.bib", "~/papers/extra.bib"]
 cite = "\\cite{{key}}"
+theme = "tokyo-night"
 ```
 
 `cite` is any template containing `{key}`: `"@{key}"` (Typst, the default),
 `"\\cite{{key}}"` (LaTeX), `"[@{key}]"` (Pandoc, Quarto), or something else like
 `"\\citep{{key}}"`. A template written by hand shows up in the settings screen as *Custom*.
+`theme` is saved when you pick one with `Ctrl-p` → Theme.
 
 ## Platforms
 
