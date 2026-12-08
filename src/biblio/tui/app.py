@@ -19,7 +19,7 @@ from textual.widgets import Footer, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from .. import NAME, config as settings, doi, system
-from ..bibfile import DuplicateKey, Entry, ExternalChange, Library, parse_entry
+from ..bibfile import SPECIAL, DuplicateKey, Entry, ExternalChange, Library, parse, parse_entry
 from ..config import Config
 from ..shelf import Shelf
 from ..checks import check_entry, check_library
@@ -28,7 +28,7 @@ from ..search import index, search
 from ..text import clean, first_author
 from .layout import latin
 from .view import entry_view
-from .screens import SEVERITY_STYLE, AddScreen, ConfirmScreen, HelpScreen, IssuesScreen, QuitScreen
+from .screens import PASTED, SEVERITY_STYLE, AddScreen, ConfirmScreen, HelpScreen, IssuesScreen, QuitScreen
 from .menu import MenuItem, MenuScreen, ThemeScreen
 from .settings import SettingsScreen
 
@@ -316,15 +316,15 @@ class BiblioApp(App):
     def _add_from(self, value: str) -> None:
         if not value:
             return
+        if value.startswith(PASTED):
+            self._propose_pasted(value[len(PASTED):])
+            return
         if value == "\0clipboard":
             text = system.paste()
             if text is None:
                 self.notify("no clipboard tool found (wl-paste, xclip or xsel)", severity="warning")
                 return
-            if "@" not in text:
-                self.notify("no BibTeX on the clipboard", severity="warning")
-                return
-            self._propose(text)
+            self._propose_pasted(text, "on the clipboard")
             return
         found = doi.extract(value)
         if not found:
@@ -353,6 +353,16 @@ class BiblioApp(App):
             if d and d == value:
                 return e.key
         return None
+
+    def _propose_pasted(self, text: str, where: str = "in what you pasted") -> None:
+        """Pasted BibTeX: one entry, proposed like a DOI's (formatted, fresh key, y/e/n)."""
+        entries = [b for b in parse(text) if isinstance(b, Entry) and b.type not in SPECIAL]
+        if not entries:
+            self.notify(f"no BibTeX entry {where}", severity="warning")
+        elif len(entries) > 1:
+            self.notify(f"{len(entries)} entries {where}: add them one at a time", severity="warning")
+        else:
+            self._propose(entries[0].text)
 
     def _propose(self, text: str) -> None:
         try:

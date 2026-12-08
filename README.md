@@ -41,7 +41,7 @@ press `,` in Biblio or run `biblio --settings`. `?` lists every key.
 
 Several `.bib` files are searched and checked together as one library. Each change
 goes to the file the entry lives in, and only that entry's lines change. New entries
-(DOI, clipboard) go to the first file in the list. A key used in two files is
+(DOI, pasted BibTeX) go to the first file in the list. A key used in two files is
 reported as an error, because a document citing both files would see the clash. Undo
 follows your actions across files.
 
@@ -97,7 +97,7 @@ Terms of 5 letters or fewer match exactly. Longer ones forgive about one typo.
 | `Enter` | copy the citation (`@key` unless configured) |
 | `y` `Y` | copy the key / the whole entry |
 | `e` | edit the entry in `$VISUAL` / `$EDITOR` (else nvim, vim, vi or nano) |
-| `a` | add: a DOI or doi.org link, or empty `Enter` for BibTeX on the clipboard |
+| `a` | add: type a DOI or doi.org link, or paste a BibTeX entry (for works without a DOI); empty `Enter` takes BibTeX from the clipboard |
 | `dd` | delete (asks first) |
 | `u` `Ctrl-r` | undo / redo |
 | `!` | check panel (below) |
@@ -116,7 +116,7 @@ yellow `·` one with a warning. `?` explains the marks too.
 - **At once.** Every add, edit or delete is saved immediately, through an atomic write.
   `u` undoes within the session; git is the long-term safety net.
 - **Surgically.** Untouched entries keep their exact bytes. An entry you edit is saved as you typed it.
-  New entries (DOI, clipboard) use the file's majority style: tab indent, `=` aligned,
+  New entries (DOI, pasted BibTeX) use the file's majority style: tab indent, `=` aligned,
   every value braced, `SurnameYEAR` keys (`Nelson2025`, then `Nelson2025b`).
 - **Never over someone else's change.** If the file changed on disk since Biblio
   loaded it (Neovim, `git checkout`), Biblio refuses to write and offers a reload.

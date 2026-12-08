@@ -134,3 +134,9 @@ User-facing docs: README.md. This file records decisions and pitfalls.
   or `"horizontal"` (entry below the list), a radio group in the settings screen; `_apply_split`
   toggles `#body.stacked` at start and after saving. Biblio only (conj/lexis have no such choice).
   Every setting persists in `config.toml` (tested across a restart).
+- **Paste BibTeX into the add box (user's call, 2026-12-08):** `a` takes a DOI or a pasted entry
+  (for works without a DOI). `AddInput._on_paste` sees the whole bracketed paste (Input would
+  keep only its first line) and answers `PASTED + text`; `_propose_pasted` wants exactly one
+  entry (several: refused, "one at a time"), then the usual `_propose` (format, fresh key, y/e/n).
+  Textual runs each class's `_on_paste` in turn: never call `super()._on_paste` (a DOI was
+  pasted twice); use `prevent_default()` to skip Input's handler. Empty Enter: the clipboard.

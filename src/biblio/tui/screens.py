@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from rich.console import Console, Group
 from rich.measure import Measurement
 from rich.table import Table
 from rich.text import Text
+from textual import events
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
@@ -71,17 +73,34 @@ class ConfirmScreen(ModalScreen[str]):
             self.dismiss("y")
 
 
+BIBTEX_START = re.compile(r"@\s*[A-Za-z]+\s*[{(]")
+PASTED = "\0bibtex"  # AddScreen's answer for a pasted entry: PASTED + the text
+
+
+class AddInput(Input):
+    """The add box. A pasted BibTeX entry is taken whole (Input keeps only a paste's first
+    line, which would leave `@article{Key,`)."""
+
+    def _on_paste(self, event: events.Paste) -> None:
+        # Textual runs every class's _on_paste in turn: no super() call, or a DOI is
+        # pasted twice; prevent_default() keeps Input's own handler from running.
+        if BIBTEX_START.search(event.text or ""):
+            event.prevent_default()
+            event.stop()
+            self.screen.dismiss(PASTED + event.text)
+
+
 class AddScreen(ModalScreen[str]):
-    """a: ask for a DOI (or a doi.org link). Empty + Enter: BibTeX from the clipboard."""
+    """a: a DOI (or a doi.org link), or a pasted BibTeX entry. Empty + Enter: BibTeX from the clipboard."""
 
     BINDINGS = [Binding("escape", "cancel", "Cancel")]
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog wide"):
             yield Static("[b]Add an entry[/b]")
-            yield Input(placeholder="DOI or doi.org link", id="doi")
-            yield Static("[b]Enter[/b] fetch from doi.org · empty [b]Enter[/b]: BibTeX from the clipboard"
-                         " · [b]Esc[/b] cancel", classes="dialog-keys")
+            yield AddInput(placeholder="a DOI or doi.org link, or paste a BibTeX entry", id="doi")
+            yield Static("[b]Enter[/b] fetch the DOI from doi.org · paste BibTeX: shown first, then added\n"
+                         "empty [b]Enter[/b]: BibTeX from the clipboard · [b]Esc[/b] cancel", classes="dialog-keys")
 
     def on_mount(self) -> None:
         self.query_one("#doi", Input).focus()
@@ -262,7 +281,7 @@ KEYS = _table("Keys", (), [
     ("Move", [("j k  ↓ ↑", "down / up"), ("gg  G", "top / bottom"), ("^d ^u  } {", "half a screen")]),
     ("Search", [("/", "search box"), ("Esc", "leave it")]),
     ("Copy", [("Enter", "the citation (style: ,)"), ("y", "the key"), ("Y", "the whole entry")]),
-    ("Change", [("e", "edit in $EDITOR"), ("a", "add (DOI or clipboard)"),
+    ("Change", [("e", "edit in $EDITOR"), ("a", "add (DOI or BibTeX)"),
                 ("dd", "delete (asks first)"), ("u  ^r", "undo / redo")]),
     ("More", [("!", "check panel (below)"), ("o", "open the DOI / URL"), ("R", "reload from disk"),
               (", (comma)", "settings (style, layout…)"), ("?", "this help"),

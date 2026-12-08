@@ -285,3 +285,41 @@ def test_link_underline_stops_at_the_text():
     doi = next(line for line in lines if "10.1/x" in "".join(s.text for s in line))
     underlined = "".join(s.text for s in doi if s.style and s.style.underline)
     assert underlined == "10.1/x"
+
+
+NO_DOI = """@unpublished{whatever,
+  author = {Doe, Jane},
+  title = {A talk with no DOI},
+  note = {Handout},
+  year = {2025}
+}"""
+
+
+@pytest.mark.parametrize("pasted, added", [
+    (NO_DOI, True),                              # a whole entry, several lines: kept whole
+    ("10.1162/ling.2008.39.3.379", False),       # a DOI: typed into the box as usual
+    (NO_DOI + "\n\n" + NO_DOI.replace("whatever", "other"), False),  # two entries: refused
+])
+def test_paste_bibtex_into_the_add_box(bibpath, pasted, added):
+    from textual import events
+
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.press("escape", "a")
+            await pilot.pause()
+            box = app.screen.query_one("#doi")
+            box.post_message(events.Paste(pasted))
+            await pilot.pause()
+            if not added:
+                if "\n" not in pasted:
+                    assert box.value == pasted   # a DOI stays in the box
+                else:
+                    assert app.screen is app.screen_stack[0]  # back, with a warning
+                return
+            assert isinstance(app.screen, ConfirmScreen)  # "Add Doe2025?" like a DOI
+            await pilot.press("y")
+            await pilot.pause()
+        text = bibpath.read_text(encoding="utf-8")
+        assert "A talk with no DOI" in text and "@unpublished{Doe2025," in text
+    run(go())
