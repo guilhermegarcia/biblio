@@ -43,7 +43,7 @@ User-facing docs: README.md. This file records decisions and pitfalls.
 - **Settings screen (user's call, 2026-12-07):** `,` (`tui/settings.py`): citation style
   (Typst / LaTeX / Pandoc presets; a hand-written template shows as Custom) and the file list
   (`PathInput`: Tab completes folders and .bib files; `d` removes, `K`/`J` reorder).
-  It also runs alone on first run (`SetupApp`) when nothing names a file and stdin/stdout are
+  `biblio --settings` opens it alone (the user couldn't find `,`). It also runs alone on first run (`SetupApp`) when nothing names a file and stdin/stdout are
   a terminal. Config key `files` (list); `file` (one) still read. `config.save` writes TOML by
   hand (json.dumps strings are valid TOML), paths with `~`. The screen binds its own
   Tab: the app's `check_action` refuses app actions (`app.focus_next`) under a dialog.
@@ -110,3 +110,5 @@ User-facing docs: README.md. This file records decisions and pitfalls.
 - CI: `.github/workflows/tests.yml` (ubuntu + macos, 3.12/3.13). Release: bump with
   `uv version --bump`, tag `vX.Y.Z`, push the tag: `publish.yml` uploads through PyPI trusted
   publishing (environment `pypi`).
+- **Minimal footer (user's call, 2026-12-08):** only `/ Search`, `j/k/gg/G Move`, `? Help`;
+  every other binding is `show=False` and listed in `?`. Differs from conj/lexis on purpose.

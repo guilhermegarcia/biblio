@@ -38,7 +38,8 @@ Run `biblio`. The first time, it asks for two things:
 - **your `.bib` files**: type a path (`Tab` completes folders and `.bib` files) and press `Enter`.
   Add as many as you like. A path that doesn't exist yet becomes a new, empty file.
 
-Press `Enter` on the empty path box (or `Ctrl-s`) to save. `,` opens the same screen later.
+Press `Enter` on the empty path box (or `Ctrl-s`) to save. To change them later,
+press `,` in Biblio or run `biblio --settings`. `?` lists every key.
 
 ### Several files
 
@@ -64,6 +65,7 @@ biblio -f other.bib         # other files (-f again for several, or set $BIBLIO_
 biblio -p 'a:hayes y:2009'  # print matches: key, year, author, title (-n N: at most N)
 biblio -j hayes             # the same as JSON (for editor plugins)
 biblio --check              # errors and warnings; --all adds info notes
+biblio --settings           # citation style and .bib files (also , in the TUI)
 biblio -V                   # version
 ```
 

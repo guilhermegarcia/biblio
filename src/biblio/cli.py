@@ -55,6 +55,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("-n", "--limit", type=int, default=50, help="with -p/-j: at most N matches (default 50)")
     ap.add_argument("--check", action="store_true", help="report missing/suspect fields and duplicates")
     ap.add_argument("--all", action="store_true", help="with --check: include info-level notes")
+    ap.add_argument("--settings", action="store_true",
+                    help="choose the citation style (Typst, LaTeX…) and the .bib files (also , in the TUI)")
     ap.add_argument("-V", "--version", action="version", version=f"{NAME} {__version__} by {AUTHOR}")
     args = ap.parse_args(argv)
 
@@ -62,10 +64,13 @@ def main(argv: list[str] | None = None) -> None:
         cfg = config.load()
     except config.ConfigError as err:
         sys.exit(f"biblio: {err}")
+    if args.settings:
+        run_settings(cfg, first_run=False)
+        return
     paths, from_config = bib_paths(args.file, cfg)
     tui = not (args.check or args.json or args.plain)
     if not paths and tui and sys.stdin.isatty() and sys.stdout.isatty():
-        cfg = first_run(cfg)
+        cfg = run_settings(cfg, first_run=True)
         paths, from_config = list(cfg.files), True
     if not paths:
         sys.exit(NO_FILE.format(config=config.config_path()))
@@ -93,12 +98,15 @@ def main(argv: list[str] | None = None) -> None:
     BiblioApp(lib, query=query, config=cfg, files_from_config=from_config).run()
 
 
-def first_run(cfg: config.Config) -> config.Config:
-    """No file anywhere: the settings screen, alone. Saves and returns the choice."""
+def run_settings(cfg: config.Config, first_run: bool) -> config.Config:
+    """The settings screen alone (first run, or --settings). Saves and returns the choice."""
     from .tui.settings import SetupApp
-    chosen = SetupApp(cfg).run()
+    chosen = SetupApp(cfg, first_run=first_run).run()
     if chosen is None:
-        sys.exit("biblio: no file chosen")
+        if first_run:
+            sys.exit("biblio: no file chosen")
+        print("biblio: settings unchanged", file=sys.stderr)
+        return cfg
     where = config.save(chosen)
     print(f"biblio: settings saved in {where}", file=sys.stderr)
     return chosen

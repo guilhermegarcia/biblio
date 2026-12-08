@@ -179,15 +179,16 @@ class SettingsScreen(ModalScreen[Config | None]):
 
 
 class SetupApp(App[Config | None]):
-    """The first run: only the settings screen. Returns the chosen Config, or None."""
+    """Only the settings screen (first run, or `biblio --settings`). Returns the Config, or None."""
 
     CSS_PATH = "app.tcss"
     TITLE = NAME
 
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, first_run: bool = True):
         super().__init__()
         self.config = config
+        self.first_run = first_run
 
     def on_mount(self) -> None:
         self.theme = "tokyo-night"
-        self.push_screen(SettingsScreen(self.config, first_run=True), self.exit)
+        self.push_screen(SettingsScreen(self.config, first_run=self.first_run), self.exit)

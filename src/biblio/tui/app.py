@@ -40,6 +40,7 @@ TYPING_ACTIONS = {"focus_search", "leave_search", "command_palette", "hard_quit"
 class BiblioApp(App):
     TITLE = NAME
     CSS_PATH = "app.tcss"
+    # The footer shows only / , moves and ? (user's call): ? lists every key.
     BINDINGS = [
         Binding("slash", "focus_search", "Search", key_display="/"),
         Binding("escape", "leave_search", "Leave search", show=False),
@@ -50,20 +51,20 @@ class BiblioApp(App):
         Binding("ctrl+u,left_curly_bracket", "half_page(-1)", "Half page up", show=False),
         Binding("g", "top", "Top", show=False),
         Binding("G", "bottom", "Bottom", show=False),
-        Binding("enter", "cite", "Cite", key_display="⏎"),
+        Binding("enter", "cite", "Cite", key_display="⏎", show=False),
         Binding("y", "copy_key", "Key", show=False),
         Binding("Y", "copy_entry", "Entry", show=False),
-        Binding("e", "edit", "Edit"),
-        Binding("a", "add", "Add"),
-        Binding("d", "delete", "Delete", key_display="dd"),
-        Binding("u", "undo", "Undo"),
+        Binding("e", "edit", "Edit", show=False),
+        Binding("a", "add", "Add", show=False),
+        Binding("d", "delete", "Delete", key_display="dd", show=False),
+        Binding("u", "undo", "Undo", show=False),
         Binding("ctrl+r", "redo", "Redo", show=False),
-        Binding("exclamation_mark", "issues", "Check", key_display="!"),
+        Binding("exclamation_mark", "issues", "Check", key_display="!", show=False),
         Binding("o", "open", "Open", show=False),
         Binding("R", "reload", "Reload", show=False),
-        Binding("comma", "settings", "Settings", show=False),
+        Binding("comma", "settings", "Settings", key_display=",", show=False),
         Binding("question_mark", "help", "Help", key_display="?"),
-        Binding("q", "ask_quit", "Quit"),
+        Binding("q", "ask_quit", "Quit", show=False),
         Binding("ctrl+q", "hard_quit", "Quit", show=False, priority=True),
     ]
 
