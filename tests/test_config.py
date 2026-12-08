@@ -11,6 +11,7 @@ from biblio.bibfile import Library
 from biblio.cli import bib_paths
 from biblio.config import Config, ConfigError
 from biblio.tui.app import BiblioApp
+from biblio.tui.menu import MenuScreen, ThemeScreen
 from biblio.tui.settings import PathSuggester, SettingsScreen
 
 
@@ -137,31 +138,48 @@ def test_settings_screen_adds_files_and_style(bibpath, tmp_path, monkeypatch):
     asyncio.run(go())
 
 
-def test_palette_has_biblio_commands(bibpath):
+def test_ctrl_p_is_a_plain_menu(bibpath):
     async def go():
         app = BiblioApp(Library.open(bibpath))
-        async with app.run_test(size=(100, 30)):
-            titles = [c.title for c in app.get_system_commands(app.screen)]
-        assert titles[:4] == ["Settings", "Check", "Reload", "Help"]
-        assert "Theme" in titles and "Keys" not in titles and "Maximize" not in titles
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.press("escape", "ctrl+p")
+            await pilot.pause()
+            assert isinstance(app.screen, MenuScreen)
+            assert [i.label for i in app.screen.items] == ["Settings", "Check", "Theme", "Reload", "Help", "Quit"]
+            await pilot.press("j", "j", "j", "j", "enter")   # Help
+            await pilot.pause()
+            assert type(app.screen).__name__ == "HelpScreen"
+            await pilot.press("escape", "ctrl+p", "c")        # a letter the menu doesn't use: nothing
+            await pilot.pause()
+            assert isinstance(app.screen, MenuScreen)
+            await pilot.press("escape")
+            assert app.screen is app.screen_stack[0]
     asyncio.run(go())
 
 
-def test_theme_is_saved_and_restored(bibpath, tmp_path, monkeypatch):
+def test_theme_menu_previews_saves_and_restores(bibpath, tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setattr(config.sys, "platform", "linux")
-    closed = type("Closed", (), {"option_selected": True})()
 
     async def go():
         app = BiblioApp(Library.open(bibpath), config=Config(files=(bibpath,)))
-        async with app.run_test(size=(100, 30)):
+        async with app.run_test(size=(100, 40)) as pilot:
             assert app.theme == "tokyo-night"
-            app._theme_before = app.theme   # as Ctrl-p → Theme does
-            app.theme = "nord"              # highlighted in the palette
-            app._end_theme_preview(closed)  # Enter
-        assert config.load().theme == "nord"
-        assert config.load().files == (bibpath,)  # the rest of the config kept
+            await pilot.press("escape", "ctrl+p", "j", "j", "enter")   # Theme
+            await pilot.pause()
+            assert isinstance(app.screen, ThemeScreen)
+            await pilot.press("k")
+            await pilot.pause()
+            assert app.theme != "tokyo-night"                          # previewed
+            await pilot.press("escape")                                # back: restored
+            await pilot.pause()
+            assert app.theme == "tokyo-night" and not config.config_path().exists()
+            await pilot.press("ctrl+p", "j", "j", "enter", "k", "enter")
+            await pilot.pause()
+            picked = app.theme
+        assert picked != "tokyo-night"
+        assert config.load().theme == picked and config.load().files == (bibpath,)
         app = BiblioApp(Library.open(bibpath), config=config.load())
         async with app.run_test(size=(100, 30)):
-            assert app.theme == "nord"
+            assert app.theme == picked
     asyncio.run(go())

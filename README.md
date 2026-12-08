@@ -108,7 +108,7 @@ Terms of 5 letters or fewer match exactly. Longer ones forgive about one typo.
 | `o` | open the DOI or URL |
 | `R` | reload the files from disk |
 | `,` | settings: citation style, `.bib` files |
-| `Ctrl-p` | commands: settings, check, reload, help, theme (the colours, previewed as you move; your choice is saved) |
+| `Ctrl-p` | menu (`j`/`k`, `Enter`): settings, check, theme (previewed as you move; your choice is saved), reload, help, quit |
 | `?` | help |
 | `q` `Ctrl-q` | quit (asks / at once) |
 
@@ -203,7 +203,7 @@ theme = "tokyo-night"
 `cite` is any template containing `{key}`: `"@{key}"` (Typst, the default),
 `"\\cite{{key}}"` (LaTeX), `"[@{key}]"` (Pandoc, Quarto), or something else like
 `"\\citep{{key}}"`. A template written by hand shows up in the settings screen as *Custom*.
-`theme` is saved when you pick one with `Ctrl-p` → Theme.
+`theme` is saved when you pick one in `Ctrl-p` → Theme.
 
 ## Platforms
 

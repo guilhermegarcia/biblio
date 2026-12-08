@@ -5,18 +5,15 @@ from __future__ import annotations
 import subprocess
 import tempfile
 import time
-from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
 
 from rich.console import Group
 from rich.text import Text
 from textual import events, on, work
-from textual.app import App, ComposeResult, SystemCommand
+from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.command import CommandPalette
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.screen import Screen
 from textual.timer import Timer
 from textual.widgets import Footer, Input, OptionList, Static
 from textual.widgets.option_list import Option
@@ -32,17 +29,19 @@ from ..text import clean, first_author
 from .layout import latin
 from .view import entry_view
 from .screens import SEVERITY_STYLE, AddScreen, ConfirmScreen, HelpScreen, IssuesScreen, QuitScreen
+from .menu import MenuItem, MenuScreen, ThemeScreen
 from .settings import SettingsScreen
 
 CHORD_TIMEOUT = 0.8  # seconds allowed between the two keys of gg / dd
 THEME = "tokyo-night"  # Textual's built-in port of tokyonight (the user's nvim theme)
 SHOWN = 400  # matches listed at most (the count says how many there are)
-TYPING_ACTIONS = {"focus_search", "leave_search", "command_palette", "hard_quit"}
+TYPING_ACTIONS = {"focus_search", "leave_search", "menu", "hard_quit"}
 
 
 class BiblioApp(App):
     TITLE = NAME
     CSS_PATH = "app.tcss"
+    ENABLE_COMMAND_PALETTE = False  # Ctrl-p is our plain menu (menu.py), not a search box
     # The footer shows only / , moves and ? (user's call): ? lists every key.
     BINDINGS = [
         Binding("slash", "focus_search", "Search", key_display="/"),
@@ -67,6 +66,7 @@ class BiblioApp(App):
         Binding("R", "reload", "Reload", show=False),
         Binding("comma", "settings", "Settings", key_display=",", show=False),
         Binding("question_mark", "help", "Help", key_display="?"),
+        Binding("ctrl+p", "menu", "Menu", show=False),
         Binding("q", "ask_quit", "Quit", show=False),
         Binding("ctrl+q", "hard_quit", "Quit", show=False, priority=True),
     ]
@@ -83,7 +83,6 @@ class BiblioApp(App):
         self.current: Entry | None = None
         self._debounce: Timer | None = None
         self._chord: tuple[str, float] | None = None
-        self._theme_before: str | None = None
         self._touched: list[str] = []  # key each undoable change was about (cursor after u)
         self._untouched: list[str] = []  # the same for redo
 
@@ -116,42 +115,6 @@ class BiblioApp(App):
             self.query_one("#results").focus()
         else:
             box.focus()
-
-    # ------------------------------------------------------------ theme preview (as in conj)
-    def search_themes(self) -> None:
-        self._theme_before = self.theme
-        super().search_themes()
-
-    @on(CommandPalette.OptionHighlighted)
-    def _preview_theme(self, event: CommandPalette.OptionHighlighted) -> None:
-        if self._theme_before is None:
-            return
-        hit = getattr(event.highlighted_event.option, "hit", None)
-        name = getattr(hit, "text", None) or str(getattr(hit, "prompt", ""))
-        if name in self.available_themes and name != self.theme:
-            self.theme = name
-
-    @on(CommandPalette.Closed)
-    def _end_theme_preview(self, event: CommandPalette.Closed) -> None:
-        if self._theme_before is None:
-            return
-        if not event.option_selected:
-            self.theme = self._theme_before
-        elif self.theme != self.config.theme:
-            self._save_config(replace(self.config, theme=self.theme), f"theme {self.theme} saved")
-        self._theme_before = None
-
-    # Ctrl-p: Biblio's own commands first, then Textual's useful ones.
-    DROPPED_COMMANDS = {"Keys", "Maximize", "Minimize"}  # Keys repeats ?; one pane is not worth maximizing
-
-    def get_system_commands(self, screen: Screen) -> Iterable[SystemCommand]:
-        yield SystemCommand("Settings", "citation style and .bib files (also ,)", self.action_settings)
-        yield SystemCommand("Check", "missing fields, typos, duplicates (also !)", self.action_issues)
-        yield SystemCommand("Reload", "read the files from disk again (also R)", self.action_reload)
-        yield SystemCommand("Help", "every key (also ?)", self.action_help)
-        for command in super().get_system_commands(screen):
-            if command.title not in self.DROPPED_COMMANDS:
-                yield command
 
     # ------------------------------------------------------------ search
     @on(Input.Changed, "#search")
@@ -527,6 +490,21 @@ class BiblioApp(App):
     def action_leave_search(self) -> None:
         if isinstance(self.focused, Input):
             self.query_one("#results").focus()
+
+    # ------------------------------------------------------------ menu (Ctrl-p)
+    def action_menu(self) -> None:
+        self.push_screen(MenuScreen([
+            MenuItem("Settings", ",", self.action_settings),
+            MenuItem("Check", "!", self.action_issues),
+            MenuItem("Theme", "", self.action_theme),
+            MenuItem("Reload", "R", self.action_reload),
+            MenuItem("Help", "?", self.action_help),
+            MenuItem("Quit", "q", self.action_ask_quit),
+        ]))
+
+    def action_theme(self) -> None:
+        self.push_screen(ThemeScreen(on_pick=lambda name: self._save_config(
+            replace(self.config, theme=name), f"theme {name} saved")))
 
     # ------------------------------------------------------------ settings
     def action_settings(self) -> None:
