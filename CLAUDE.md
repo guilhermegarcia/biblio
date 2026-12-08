@@ -112,3 +112,5 @@ User-facing docs: README.md. This file records decisions and pitfalls.
   publishing (environment `pypi`).
 - **Minimal footer (user's call, 2026-12-08):** only `/ Search`, `j/k/gg/G Move`, `? Help`;
   every other binding is `show=False` and listed in `?`. Differs from conj/lexis on purpose.
+- **Three copy keys stay (user's call, 2026-12-08):** `Enter` the citation in the configured
+  style, `y` the bare key, `Y` the whole entry (a paper's own .bib, a coauthor). Don't trim.
