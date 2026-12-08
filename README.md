@@ -1,6 +1,7 @@
 # Biblio
 
 [![tests](https://github.com/guilhermegarcia/biblio/actions/workflows/tests.yml/badge.svg)](https://github.com/guilhermegarcia/biblio/actions/workflows/tests.yml)
+[![PyPI](https://img.shields.io/pypi/v/biblio-tui)](https://pypi.org/project/biblio-tui/)
 
 A vim-keyed terminal manager for BibTeX files. It searches as you type, copies
 a citation (`@key` for Typst, `\cite{key}` for LaTeX, anything you like), adds entries
@@ -18,11 +19,15 @@ By [Guilherme D. Garcia](https://gdgarcia.ca).
 Python 3.12+. With [uv](https://docs.astral.sh/uv/) (recommended) or pipx:
 
 ```sh
-uv tool install git+https://github.com/guilhermegarcia/biblio
-# or: pipx install git+https://github.com/guilhermegarcia/biblio
+uv tool install biblio-tui      # or: pipx install biblio-tui
 ```
 
-The command is `biblio`. Update with `uv tool upgrade biblio-tui`.
+The package is `biblio-tui` (the name `biblio` is taken on PyPI); the command is `biblio`.
+Update with `uv tool upgrade biblio-tui`. The latest code from GitHub:
+
+```sh
+uv tool install git+https://github.com/guilhermegarcia/biblio
+```
 
 ## Getting started
 
