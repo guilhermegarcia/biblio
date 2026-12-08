@@ -29,40 +29,42 @@ class MenuItem:
 
 
 class _ListScreen(ModalScreen[None]):
+    WIDTH = 64  # the window's columns; roomy on purpose (user's call)
     DEFAULT_CSS = """
     _ListScreen {
         align: center middle;
         background: $background 60%;
     }
     _ListScreen > #menu-box {
-        width: auto;
-        min-width: 40;
+        width: 64;  /* = WIDTH */
+        max-width: 95%;
         height: auto;
         max-height: 90%;
-        padding: 1 2;
+        padding: 1 4;
         border: round $accent;
         background: $surface;
     }
     _ListScreen #menu-title {
-        padding: 0 1 1 1;
+        padding: 0 2 1 2;
         text-style: bold;
     }
     _ListScreen OptionList, _ListScreen OptionList:focus {
-        width: auto;
-        min-width: 36;
+        width: 100%;
         height: auto;
-        max-height: 24;
+        max-height: 30;
         border: none;
         padding: 0;
-        background: $surface;
+        background: transparent;
+    }
+    _ListScreen OptionList > .option-list--option {
+        padding: 0 2;
     }
     _ListScreen OptionList > .option-list--option-highlighted {
         background: $accent 35%;
         text-style: none;
     }
     _ListScreen #menu-keys {
-        width: auto;
-        padding: 1 1 0 1;
+        padding: 1 2 0 2;
         color: $text-muted;
     }
     """
@@ -102,10 +104,10 @@ class MenuScreen(_ListScreen):
         self.items = items
 
     def options(self) -> list[Option]:
-        width = max(len(i.label) for i in self.items) + 4
+        inner = self.WIDTH - 2 - 8 - 4  # border, window padding, row padding
         out = []
         for i in self.items:
-            t = Text(f"{i.label:<{width}}")
+            t = Text(i.label.ljust(inner - len(i.key)))
             t.append(i.key, "dim")
             out.append(Option(t))
         return out
