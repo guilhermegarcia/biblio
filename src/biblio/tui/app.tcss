@@ -123,7 +123,7 @@ QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen, SettingsScreen {
     margin: 1 0 0 0;
 }
 
-#cite {
+#cite, #split {
     width: 100%;
     border: none;
     padding: 0;
@@ -154,4 +154,20 @@ QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen, SettingsScreen {
 .dialog.help > Static {
     width: auto;
     height: auto;
+}
+
+/* split = "horizontal" (settings): the entry below the list */
+#body.stacked {
+    layout: vertical;
+}
+
+#body.stacked #results {
+    width: 100%;
+    border-right: none;
+    border-bottom: tall $panel;
+}
+
+#body.stacked #side {
+    width: 100%;
+    height: 1fr;
 }

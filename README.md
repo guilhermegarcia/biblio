@@ -35,6 +35,7 @@ Run `biblio`. The first time, it asks for two things:
 
 - **the citation style**: what `Enter` copies (Typst `@key`, LaTeX `\cite{key}`, or
   Pandoc/Quarto `[@key]`)
+- **the layout**: the entry on the right of the list (vertical split, the default) or below it
 - **your `.bib` files**: type a path (`Tab` completes folders and `.bib` files) and press `Enter`.
   Add as many as you like. A path that doesn't exist yet becomes a new, empty file.
 
@@ -87,7 +88,7 @@ Terms are ANDed, like fzf. Accents and LaTeX escapes are ignored (`bermudez` fin
 | `a:` `t:` `y:` `j:` `k:` | author · title · year · journal or booktitle · key |
 | `'exact` | exact substring, no fuzzy matching |
 | `^Hay` | keys starting with Hay |
-| `@Hayes2009` | exactly that key, as you cite it in Typst |
+| `@Hayes2009` | exactly that key, as you cite it in Typst; if there is no such key, the keys starting with it (`@Hayes`) |
 
 Terms of 5 letters or fewer match exactly. Longer ones forgive about one typo.
 
@@ -198,6 +199,7 @@ It is plain TOML, so you can also edit it by hand or keep it in your dotfiles:
 files = ["~/papers/references.bib", "~/papers/extra.bib"]
 cite = "\\cite{{key}}"
 theme = "tokyo-night"
+split = "vertical"   # or "horizontal": the entry below the list
 ```
 
 `cite` is any template containing `{key}`: `"@{key}"` (Typst, the default),

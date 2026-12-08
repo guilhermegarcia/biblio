@@ -256,14 +256,16 @@ def _table(title: str, head: tuple[str, ...], groups: list[tuple[str, list[tuple
     return t
 
 
+MENU_STYLE = "bold #ff9e64"  # the one key worth remembering: highlighted, on top
 KEYS = _table("Keys", (), [
+    (Text("Menu", MENU_STYLE), [(Text("Ctrl-p", MENU_STYLE), Text("menu: theme, settings…", "bold"))]),
     ("Move", [("j k  ↓ ↑", "down / up"), ("gg  G", "top / bottom"), ("^d ^u  } {", "half a screen")]),
     ("Search", [("/", "search box"), ("Esc", "leave it")]),
     ("Copy", [("Enter", "the citation (style: ,)"), ("y", "the key"), ("Y", "the whole entry")]),
     ("Change", [("e", "edit in $EDITOR"), ("a", "add (DOI or clipboard)"),
                 ("dd", "delete (asks first)"), ("u  ^r", "undo / redo")]),
     ("More", [("!", "check panel (below)"), ("o", "open the DOI / URL"), ("R", "reload from disk"),
-              (", (comma)", "settings (style, files)"), ("^p", "menu (theme…)"), ("?", "this help"),
+              (", (comma)", "settings (style, files)"), ("?", "this help"),
               ("q  ^q", "quit (asks / at once)")]),
 ])
 SEARCH = _table("Search", (), [("", [
@@ -273,6 +275,7 @@ SEARCH = _table("Search", (), [("", [
     ("'exact", "exact substring"),
     ("^Hay", "key starts with"),
     ("@Hayes2009", "that key"),
+    ("@Hayes", "no such key: as ^Hayes"),
 ])])
 CHECK = _table("Check panel (!)", (), [("", [
     ("Enter", "edit, then come back"),
@@ -291,7 +294,7 @@ MARKS = _table("Marks in the list", (), [("", [
 def help_view(wide: bool) -> Group:
     head = Text.from_markup(
         f"[bold #ff9e64]{NAME}[/] [dim]{__version__}[/dim] · a vim-keyed manager for BibTeX files\n"
-        f"[dim]by {AUTHOR} • {WEBSITE} • Built with Claude Code[/dim]\n")
+        f"[dim]by {AUTHOR} • {WEBSITE}[/dim]\n")
     foot = Text("\nEvery change is written at once; only that entry's lines change. If a file changed\n"
                 "on disk (Neovim, git), Biblio refuses to write and offers a reload.", "dim")
     right = Group(SEARCH, CHECK, MARKS)

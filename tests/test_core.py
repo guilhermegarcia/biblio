@@ -294,3 +294,12 @@ def test_errors_cannot_be_accepted(tmp_path):
     lib = _lib("@article{k2,\n\ttitle        = {T}\n}\n", tmp_path)
     lib.accept("k2", "missing")
     assert [i for i in check_library(lib) if i.check == "missing"][0].accepted is False
+
+
+def test_at_key_falls_back_to_prefix(bibpath):
+    from biblio.search import index, search
+    rows = index(Library.open(bibpath).entries)
+    assert [e.key for e in search(rows, "@Hayes2009")] == ["Hayes2009"]
+    assert [e.key for e in search(rows, "@Hayes")] == ["Hayes2009"]       # no key Hayes: prefix
+    assert [e.key for e in search(rows, "@hay")] == ["Hayes2009"]         # case and accents ignored
+    assert search(rows, "@Nobody") == []

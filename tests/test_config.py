@@ -34,7 +34,7 @@ def test_reads_files_and_cite(tmp_path):
     assert config.load(write(tmp_path, "file = '/one.bib'")).files == (Path("/one.bib"),)
 
 
-@pytest.mark.parametrize("text", ["fil = 'x'", "cite = 'no key'", "files = 3", "files = [",
+@pytest.mark.parametrize("text", ["fil = 'x'", "cite = 'no key'", "files = 3", "files = [", "split = 'diagonal'",
                                   "file = 'a'\nfiles = ['b']"])
 def test_bad_config_is_reported(tmp_path, text):
     with pytest.raises(ConfigError):
@@ -125,16 +125,19 @@ def test_settings_screen_adds_files_and_style(bibpath, tmp_path, monkeypatch):
             assert isinstance(screen, SettingsScreen)
             # LaTeX: the second style (the cursor starts on the pressed one)
             await pilot.press("down", "enter")
+            await pilot.press("tab", "down", "enter")  # layout: Horizontal
             await pilot.press("tab", "tab")           # the file list, then the path box
             assert app.focused.id == "add-file"
             await pilot.press(*str(other)[:-4], "tab", "enter")   # Tab completes .bib; Enter adds
             await pilot.press("enter")                # empty: saves
             await pilot.pause()
+            assert app.query_one("#body").has_class("stacked")  # applied at once
         assert app.config.cite == r"\cite{{key}}"
         assert app.config.files == (bibpath, other)
         assert "Other2020" in app.lib.keys() and "Hayes2009" in app.lib.keys()
         assert config.load().files == (bibpath, other)
         assert config.load().theme == "nord"  # saving settings keeps the theme
+        assert app.config.split == "horizontal" and config.load().split == "horizontal"
     asyncio.run(go())
 
 
@@ -182,4 +185,23 @@ def test_theme_menu_previews_saves_and_restores(bibpath, tmp_path, monkeypatch):
         app = BiblioApp(Library.open(bibpath), config=config.load())
         async with app.run_test(size=(100, 30)):
             assert app.theme == picked
+    asyncio.run(go())
+
+
+def test_settings_persist_across_sessions(bibpath, tmp_path, monkeypatch):
+    """What the settings screen saves is what the next start uses."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr(config.sys, "platform", "linux")
+    config.save(Config(files=(bibpath,), cite="[@{key}]", theme="nord", split="horizontal"))
+
+    async def go():
+        app = BiblioApp(Library.open(bibpath), config=config.load())
+        copied = []
+        app._to_clipboard = copied.append
+        async with app.run_test(size=(100, 30)) as pilot:
+            assert app.theme == "nord"
+            assert app.query_one("#body").has_class("stacked")
+            await pilot.press("escape", "enter")
+            await pilot.pause()
+        assert copied and copied[0].startswith("[@") and copied[0].endswith("]")
     asyncio.run(go())

@@ -98,6 +98,9 @@ def search(rows: list[Row], query: str, limit: int | None = None) -> list[Entry]
         keep = []
         if mode == "key":
             keep = [i for i in alive if rows[i].entry.key == text]
+            if not keep:  # @Hayes, no such key: the keys that start with it, as ^Hayes
+                folded = fold(text)
+                keep = [i for i in alive if rows[i].key.startswith(folded)]
         elif mode == "prefix":
             keep = [i for i in alive if rows[i].key.startswith(text)]
         elif mode == "exact" or name == "year" or len(text) <= EXACT_UP_TO:

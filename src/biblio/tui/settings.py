@@ -16,7 +16,7 @@ from textual.widgets import Input, OptionList, RadioButton, RadioSet, Static
 from textual.widgets.option_list import Option
 
 from .. import NAME
-from ..config import CITE_STYLES, Config, tilde
+from ..config import CITE_STYLES, SPLITS, Config, tilde
 
 
 class PathSuggester(Suggester):
@@ -84,6 +84,10 @@ class SettingsScreen(ModalScreen[Config | None]):
                 for name, template in self.cite_styles.items():
                     sample = template.replace("{key}", "Hayes2009")
                     yield RadioButton(f"{name:<16} {sample}", value=template == self.config.cite)
+            yield Static("Layout", classes="settings-label")
+            with RadioSet(id="split"):
+                for name, what in SPLITS.items():
+                    yield RadioButton(f"{name.capitalize():<16} {what}", value=name == self.config.split)
             yield Static(".bib files [dim](searched together; new entries go to the first)[/dim]",
                          classes="settings-label")
             yield OptionList(id="files")
@@ -170,7 +174,9 @@ class SettingsScreen(ModalScreen[Config | None]):
         for f in self.files:
             if not f.exists():
                 f.write_text("", encoding="utf-8")
-        self.dismiss(replace(self.config, files=tuple(self.files), cite=cite))  # keeps the theme
+        chosen = self.query_one("#split", RadioSet).pressed_index
+        split = list(SPLITS)[chosen] if chosen >= 0 else self.config.split
+        self.dismiss(replace(self.config, files=tuple(self.files), cite=cite, split=split))  # keeps the theme
 
     def action_cancel(self) -> None:
         self.dismiss(None)

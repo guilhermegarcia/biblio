@@ -23,7 +23,7 @@ User-facing docs: README.md. This file records decisions and pitfalls.
   sha256 is compared with the loaded one; a mismatch raises `ExternalChange` and the
   TUI offers a reload. Never write over an outside change.
 - **Search is in-app** (rapidfuzz), fzf-like: terms ANDed; `a: t: y: j: k:`, `'exact`,
-  `^keyprefix`, `@key`. Terms ≤ 5 letters match exactly (`pater` fuzzy hit 892 entries);
+  `^keyprefix`, `@key` (exact key; if none, keys starting with it, as `^`: user's call, 2026-12-08). Terms ≤ 5 letters match exactly (`pater` fuzzy hit 892 entries);
   longer ones use `partial_ratio` ≥ 85 (≤ 8 letters) or 80. Ranking bonus: first
   author's surname > key prefix > any author. Empty query: newest (end of file) first.
 - **Name:** `biblio`. PyPI `biblio` and `bibtui` are taken: the distribution is `biblio-tui`
@@ -110,7 +110,7 @@ User-facing docs: README.md. This file records decisions and pitfalls.
 - CI: `.github/workflows/tests.yml` (ubuntu + macos, 3.12/3.13). Release: bump with
   `uv version --bump`, tag `vX.Y.Z`, push the tag: `publish.yml` uploads through PyPI trusted
   publishing (environment `pypi`).
-- **Minimal footer (user's call, 2026-12-08):** only `/ Search`, `j/k/gg/G Move`, `? Help`;
+- **Minimal footer (user's call, 2026-12-08):** only `/ Search`, `j/k/gg/G Move`, `^p Menu`, `? Help`;
   every other binding is `show=False` and listed in `?`. Differs from conj/lexis on purpose.
 - **Three copy keys stay (user's call, 2026-12-08):** `Enter` the citation in the configured
   style, `y` the bare key, `Y` the whole entry (a paper's own .bib, a coauthor). Don't trim.
@@ -125,3 +125,10 @@ User-facing docs: README.md. This file records decisions and pitfalls.
   Theme, Reload, Help, Quit; `ThemeScreen` previews the highlighted theme, Enter keeps, Esc
   restores. Biblio saves the chosen theme to the config (`theme`), restored on start;
   `SettingsScreen` saves with `dataclasses.replace` so it keeps the theme.
+- **Help, Menu group on top (user's call, 2026-12-08):** `Ctrl-p` is its own highlighted group
+  above Move (not under More), in all three apps (conj/lexis: first line, accent colour). No
+  "Built with Claude Code" in any help screen (it's in the README).
+- **Split setting (user's call, 2026-12-08):** `split = "vertical"` (default: entry on the right)
+  or `"horizontal"` (entry below the list), a radio group in the settings screen; `_apply_split`
+  toggles `#body.stacked` at start and after saving. Biblio only (conj/lexis have no such choice).
+  Every setting persists in `config.toml` (tested across a restart).

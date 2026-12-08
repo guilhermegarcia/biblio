@@ -42,7 +42,7 @@ class BiblioApp(App):
     TITLE = NAME
     CSS_PATH = "app.tcss"
     ENABLE_COMMAND_PALETTE = False  # Ctrl-p is our plain menu (menu.py), not a search box
-    # The footer shows only / , moves and ? (user's call): ? lists every key.
+    # The footer shows only /, moves, ^p and ? (user's call): ? lists every key.
     BINDINGS = [
         Binding("slash", "focus_search", "Search", key_display="/"),
         Binding("escape", "leave_search", "Leave search", show=False),
@@ -65,8 +65,8 @@ class BiblioApp(App):
         Binding("o", "open", "Open", show=False),
         Binding("R", "reload", "Reload", show=False),
         Binding("comma", "settings", "Settings", key_display=",", show=False),
+        Binding("ctrl+p", "menu", "Menu", key_display="^p"),
         Binding("question_mark", "help", "Help", key_display="?"),
-        Binding("ctrl+p", "menu", "Menu", show=False),
         Binding("q", "ask_quit", "Quit", show=False),
         Binding("ctrl+q", "hard_quit", "Quit", show=False, priority=True),
     ]
@@ -106,6 +106,7 @@ class BiblioApp(App):
 
     def on_mount(self) -> None:
         self.theme = self.config.theme if self.config.theme in self.available_themes else THEME
+        self._apply_split()
         self._set_window_title()
         box = self.query_one("#search", Input)
         if self.initial_query:
@@ -521,12 +522,16 @@ class BiblioApp(App):
             self.notify(done, timeout=2)
         return True
 
+    def _apply_split(self) -> None:
+        self.query_one("#body").set_class(self.config.split == "horizontal", "stacked")
+
     def _settings_saved(self, new: Config | None) -> None:
         if new is None:
             return
         old = self.config
         if not self._save_config(new):
             return
+        self._apply_split()
         if new.files == old.files:
             self.notify(f"saved {settings.tilde(settings.config_path())}", timeout=2)
             return
