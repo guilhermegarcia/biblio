@@ -43,7 +43,7 @@ class BiblioApp(App):
     BINDINGS = [
         Binding("slash", "focus_search", "Search", key_display="/"),
         Binding("escape", "leave_search", "Leave search", show=False),
-        Binding("j,down", "move(1)", "Move", key_display="j/k"),
+        Binding("j,down", "move(1)", "Move", key_display="j/k/gg/G"),
         Binding("k,up", "move(-1)", "Up", show=False),
         # Half a screen, as vim's ^d/^u; } and { (paragraph jumps in vim) do the same here.
         Binding("ctrl+d,right_curly_bracket", "half_page(1)", "Half page down", show=False),
