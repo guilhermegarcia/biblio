@@ -3,7 +3,7 @@
 [![tests](https://github.com/guilhermegarcia/biblio/actions/workflows/tests.yml/badge.svg)](https://github.com/guilhermegarcia/biblio/actions/workflows/tests.yml)
 [![PyPI](https://img.shields.io/pypi/v/biblio-tui)](https://pypi.org/project/biblio-tui/)
 
-A vim-keyed terminal manager for **one** BibTeX file. It searches as you type, copies
+A vim-keyed terminal manager for BibTeX files. It searches as you type, copies
 a citation (`@key` for Typst, `\cite{key}` for LaTeX, anything you like), adds entries
 by DOI, edits them in your `$EDITOR`, deletes with undo, and checks the file for
 missing fields, typos and duplicates.
@@ -31,20 +31,28 @@ uv tool install git+https://github.com/guilhermegarcia/biblio
 
 ## Getting started
 
-Tell Biblio which file is your library, once:
+Run `biblio`. The first time, it asks for two things:
 
-```sh
-mkdir -p ~/.config/biblio
-echo 'file = "~/papers/references.bib"' > ~/.config/biblio/config.toml
-biblio
-```
+- **the citation style**: what `Enter` copies (Typst `@key`, LaTeX `\cite{key}`, or
+  Pandoc/Quarto `[@key]`)
+- **your `.bib` files**: type a path (`Tab` completes folders and `.bib` files) and press `Enter`.
+  Add as many as you like. A path that doesn't exist yet becomes a new, empty file.
 
-Without a config, `biblio` opens the only `.bib` in the current folder, if there is
-exactly one. The file is chosen in this order:
+Press `Enter` on the empty path box (or `Ctrl-s`) to save. `,` opens the same screen later.
 
-1. `-f FILE`
-2. `$BIBLIO_FILE`
-3. `file` in the config
+### Several files
+
+Several `.bib` files are searched and checked together as one library. Each change
+goes to the file the entry lives in, and only that entry's lines change. New entries
+(DOI, clipboard) go to the first file in the list. A key used in two files is
+reported as an error, because a document citing both files would see the clash. Undo
+follows your actions across files.
+
+### Which files are opened
+
+1. `-f FILE` (repeatable: `-f a.bib -f b.bib`)
+2. `$BIBLIO_FILE` (several: separated by `:`)
+3. `files` in the config (what the settings screen saves)
 4. the only `.bib` in the current folder
 
 ## Usage
@@ -52,7 +60,7 @@ exactly one. The file is chosen in this order:
 ```sh
 biblio                      # the TUI on your library
 biblio hayes metrical       # start with a search
-biblio -f other.bib         # another file (or set $BIBLIO_FILE)
+biblio -f other.bib         # other files (-f again for several, or set $BIBLIO_FILE)
 biblio -p 'a:hayes y:2009'  # print matches: key, year, author, title (-n N: at most N)
 biblio -j hayes             # the same as JSON (for editor plugins)
 biblio --check              # errors and warnings; --all adds info notes
@@ -96,7 +104,8 @@ Terms of 5 letters or fewer match exactly. Longer ones forgive about one typo.
 | `u` `Ctrl-r` | undo / redo |
 | `!` | check panel (below) |
 | `o` | open the DOI or URL |
-| `R` | reload the file from disk |
+| `R` | reload the files from disk |
+| `,` | settings: citation style, `.bib` files |
 | `?` | help |
 | `q` `Ctrl-q` | quit (asks / at once) |
 
@@ -165,7 +174,7 @@ name for one style) can be accepted with `x`.
 Not every warning is a mistake: two entries can look alike on purpose, or a
 non-standard type can be what you want. In the check panel, `x` on a warning or
 info note marks it as fine; it leaves the list and the counts. The mark is kept in a
-small file next to the library, `references.bib.biblio` (plain TOML), so the `.bib`
+small file next to the entry's `.bib`, e.g. `references.bib.biblio` (plain TOML), so the `.bib`
 stays pure BibTeX; keep it in git with the `.bib`. An accepted mark covers one check
 on one entry: a new problem on the same entry is still flagged. `A` shows accepted
 items again, and `x` on one takes the mark back. Errors (missing required fields)
@@ -178,16 +187,18 @@ checks and writes are all local.
 
 ## Configuration
 
-`~/.config/biblio/config.toml` (or `$XDG_CONFIG_HOME/biblio/config.toml`; on Windows
-`%APPDATA%\biblio\config.toml`). Both settings are optional:
+The settings screen (`,`) writes `~/.config/biblio/config.toml` (or
+`$XDG_CONFIG_HOME/biblio/config.toml`; on Windows `%APPDATA%\biblio\config.toml`).
+It is plain TOML, so you can also edit it by hand or keep it in your dotfiles:
 
 ```toml
-file = "~/papers/references.bib"   # your library
-cite = '\cite{{key}}'              # what Enter copies; {key} is the entry's key
+files = ["~/papers/references.bib", "~/papers/extra.bib"]
+cite = "\\cite{{key}}"
 ```
 
-Some `cite` values: `"@{key}"` (Typst, the default), `'\cite{{key}}'` (LaTeX),
-`"[@{key}]"` (Pandoc, Quarto). Use single quotes in TOML when the value has a backslash.
+`cite` is any template containing `{key}`: `"@{key}"` (Typst, the default),
+`"\\cite{{key}}"` (LaTeX), `"[@{key}]"` (Pandoc, Quarto), or something else like
+`"\\citep{{key}}"`. A template written by hand shows up in the settings screen as *Custom*.
 
 ## Platforms
 
@@ -204,7 +215,7 @@ most modern terminals); adding from the clipboard then needs one of the tools ab
 ## Editor integration
 
 `biblio -j QUERY` prints matches as JSON (`key`, `type`, `year`, `author`, `title`,
-`journal`, `doi`, `line`), so an editor plugin can offer citations from the same file.
+`journal`, `doi`, `file`, `line`), so an editor plugin can offer citations from the same file.
 
 ## Performance
 

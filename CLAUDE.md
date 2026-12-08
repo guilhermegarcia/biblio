@@ -1,7 +1,7 @@
 # biblio: notes for Claude
 
 **Biblio** (command `biblio`, import package and repo `biblio`, PyPI distribution `biblio-tui`),
-by Guilherme D. Garcia: a Textual TUI plus a `-p`/`-j`/`--check` CLI for one BibTeX file.
+by Guilherme D. Garcia: a Textual TUI plus a `-p`/`-j`/`--check` CLI for BibTeX files (one or several, searched together).
 The user's file is `~/Repos/typst/references.bib`, set in `~/.config/biblio/config.toml`. It is a sibling of conj and lexis
 (`~/Repos/conj`, `~/Repos/lexis`): same app skeleton (`QuitScreen`, `check_action` +
 `TYPING_ACTIONS`, `_second_of` chords, tokyo-night with live theme preview, OSC 2 window
@@ -34,6 +34,19 @@ User-facing docs: README.md. This file records decisions and pitfalls.
   `cite` in the config is the template Enter copies (`{key}`, filled with `str.replace`, not
   `format`: LaTeX braces); default `@{key}`. OS differences (clipboard, opening links, editor
   fallback) live in `system.py`: pbcopy / wl-copy / xclip / xsel / clip.exe, then OSC 52.
+- **Several files, merged view (user's call, 2026-12-07).** `shelf.py`: `Shelf` holds one
+  `Library` per file and offers the app the same interface. `Library` stays single-file
+  (surgical writes, sha256 guard, sidecar, its own undo). Entries carry `source` (their path);
+  writes take it, because a key may exist in two files (that is a `duplicate-key` error).
+  New entries go to the first file. One undo history across files (`Shelf._history`).
+  `Issue.file` is the full path; the sidecar mark goes to the entry's file.
+- **Settings screen (user's call, 2026-12-07):** `,` (`tui/settings.py`): citation style
+  (Typst / LaTeX / Pandoc presets; a hand-written template shows as Custom) and the file list
+  (`PathInput`: Tab completes folders and .bib files; `d` removes, `K`/`J` reorder).
+  It also runs alone on first run (`SetupApp`) when nothing names a file and stdin/stdout are
+  a terminal. Config key `files` (list); `file` (one) still read. `config.save` writes TOML by
+  hand (json.dumps strings are valid TOML), paths with `~`. The screen binds its own
+  Tab: the app's `check_action` refuses app actions (`app.focus_next`) under a dialog.
 
 ## Architecture
 

@@ -5,11 +5,15 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from rapidfuzz import fuzz
 
 from .bibfile import Entry, Library
 from .text import fold
+
+if TYPE_CHECKING:
+    from .shelf import Shelf
 
 ERROR, WARNING, INFO = "error", "warning", "info"
 SEVERITY_ORDER = {ERROR: 0, WARNING: 1, INFO: 2}
@@ -55,6 +59,7 @@ class Issue:
     other: str = ""  # for a duplicate warning: the other entry's key
     check: str = ""  # stable id of the check (what an "accepted" mark refers to)
     accepted: bool = False  # the user said this one is fine (sidecar)
+    file: str = ""  # the .bib file it is in (several files: each has its own)
 
 
 def _close_to(name: str, target: str) -> bool:
@@ -71,7 +76,7 @@ def check_entry(e: Entry, accepted: set[tuple[str, str]] | None = None) -> list[
 
     def add(sev: str, msg: str, check: str) -> None:
         ok = sev != ERROR and (e.key, check) in accepted  # errors can't be accepted
-        out.append(Issue(e.key, sev, msg, e.line, check=check, accepted=ok))
+        out.append(Issue(e.key, sev, msg, e.line, check=check, accepted=ok, file=_file(e)))
 
     if e.error:
         add(ERROR, f"can't parse: {e.error}", "unparseable")
@@ -111,23 +116,39 @@ def check_entry(e: Entry, accepted: set[tuple[str, str]] | None = None) -> list[
     return out
 
 
-def check_library(lib: Library) -> list[Issue]:
+def _file(e: Entry) -> str:
+    return str(e.source) if e.source else ""
+
+
+def check_library(lib: Library | Shelf) -> list[Issue]:
+    """Every issue in one file, or across all the files of a shelf (a key used in two
+    files is a duplicate key; a work in two files is a probable duplicate)."""
+    libraries = getattr(lib, "libraries", [lib])
+    several = len(libraries) > 1
     issues: list[Issue] = []
+    for one in libraries:
+        first = one.text.split("\n", 1)[0]
+        if first and not first.lstrip().startswith(("%", "@")) and "%" in first:
+            issues.append(Issue("", WARNING, f"line 1 starts with stray text before the comment: {first[:20]!r}…",
+                                1, check="file-header", accepted=("", "file-header") in one.accepted,
+                                file=str(one.path)))
     entries = lib.entries
-    first = lib.text.split("\n", 1)[0]
-    if first and not first.lstrip().startswith(("%", "@")) and "%" in first:
-        issues.append(Issue("", WARNING, f"line 1 starts with stray text before the comment: {first[:20]!r}…", 1,
-                            check="file-header", accepted=("", "file-header") in lib.accepted))
+    accepted = lib.accepted
     by_key: dict[str, list[Entry]] = defaultdict(list)
     for e in entries:
         by_key[e.key].append(e)
-        issues.extend(check_entry(e, lib.accepted))
+        issues.extend(check_entry(e, accepted))
     for key, group in by_key.items():
         if len(group) > 1:
-            lines = ", ".join(str(e.line) for e in group)
-            issues.append(Issue(key, ERROR, f"duplicate key (lines {lines})", group[0].line, check="duplicate-key"))
+            if several and len({e.source for e in group}) > 1:
+                where = ", ".join(f"{e.source.name}:{e.line}" for e in group)
+            else:
+                where = "lines " + ", ".join(str(e.line) for e in group)
+            issues.append(Issue(key, ERROR, f"duplicate key ({where})", group[0].line,
+                                check="duplicate-key", file=_file(group[0])))
     issues.extend(duplicates(entries, lib.distinct))
-    issues.sort(key=lambda i: (SEVERITY_ORDER[i.severity], i.line))
+    order = {str(one.path): n for n, one in enumerate(libraries)}
+    issues.sort(key=lambda i: (SEVERITY_ORDER[i.severity], order.get(i.file, 0), i.line))
     return issues
 
 
@@ -251,8 +272,10 @@ def duplicates(entries: list[Entry], distinct: set[frozenset[str]] | None = None
         seen.add(pair)
         if different_works(a, b):
             return
+        if a.source and b.source and a.source != b.source:
+            message += f" in {a.source.name}"
         out.append(Issue(b.key, WARNING, message, b.line, other=a.key, check="duplicate",
-                         accepted=pair in distinct))
+                         accepted=pair in distinct, file=_file(b)))
 
     for doi, group in by_doi.items():
         for other in group[1:]:

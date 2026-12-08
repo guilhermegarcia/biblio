@@ -1,20 +1,29 @@
-"""User settings, from an optional TOML file.
+"""User settings, from an optional TOML file, edited in the TUI with `,`.
 
     ~/.config/biblio/config.toml   ($XDG_CONFIG_HOME/biblio/config.toml; on Windows %APPDATA%\\biblio)
 
-    file = "~/papers/references.bib"   # the library opened when no -f or $BIBLIO_FILE is given
-    cite = '\\cite{{key}}'              # what Enter copies; {key} is the entry's key (default @{key})
+    files = ["~/papers/references.bib", "~/papers/extra.bib"]   # searched together; new entries go to the first
+    cite = '\\cite{{key}}'   # what Enter copies; {key} is the entry's key (default @{key})
+
+`file = "…"` (one file) is accepted too.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_CITE = "@{key}"  # Typst; '\cite{{key}}' for LaTeX, '[@{key}]' for Pandoc
+DEFAULT_CITE = "@{key}"
+# The choices offered in the settings screen; any other template can be written by hand.
+CITE_STYLES = {
+    "Typst": "@{key}",
+    "LaTeX": "\\cite{{key}}",
+    "Pandoc / Quarto": "[@{key}]",
+}
 
 
 class ConfigError(Exception):
@@ -23,7 +32,7 @@ class ConfigError(Exception):
 
 @dataclass(frozen=True)
 class Config:
-    file: Path | None = None
+    files: tuple[Path, ...] = ()
     cite: str = DEFAULT_CITE
 
     def citation(self, key: str) -> str:
@@ -48,12 +57,40 @@ def load(path: Path | None = None) -> Config:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as err:
         raise ConfigError(f"{path}: {err}") from err
-    unknown = set(data) - {"file", "cite"}
+    unknown = set(data) - {"file", "files", "cite"}
     if unknown:
         raise ConfigError(f"{path}: unknown setting(s): {', '.join(sorted(unknown))}")
-    file, cite = data.get("file"), data.get("cite", DEFAULT_CITE)
-    if file is not None and not isinstance(file, str):
-        raise ConfigError(f"{path}: file must be a string (a path)")
+    if "file" in data and "files" in data:
+        raise ConfigError(f"{path}: give file or files, not both")
+    files = data.get("files", [data["file"]] if "file" in data else [])
+    if not isinstance(files, list) or not all(isinstance(f, str) and f for f in files):
+        raise ConfigError(f"{path}: files must be a list of paths")
+    cite = data.get("cite", DEFAULT_CITE)
     if not isinstance(cite, str) or "{key}" not in cite:
         raise ConfigError(f"{path}: cite must be a string containing {{key}}")
-    return Config(file=Path(file).expanduser() if file else None, cite=cite)
+    return Config(files=tuple(Path(f).expanduser() for f in files), cite=cite)
+
+
+def tilde(path: Path) -> str:
+    """~/x for a path under the home folder (a config that also works in a dotfiles repo)."""
+    try:
+        return "~/" + path.expanduser().relative_to(Path.home()).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def save(cfg: Config, path: Path | None = None) -> Path:
+    path = path or config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # A JSON string is a valid TOML basic string.
+    q = lambda s: json.dumps(s, ensure_ascii=False)  # noqa: E731
+    lines = [
+        "# Biblio settings (https://github.com/guilhermegarcia/biblio). Edit here or with , in Biblio.",
+        "# files: searched together; new entries go to the first.",
+        "files = [" + ", ".join(q(tilde(f)) for f in cfg.files) + "]",
+        "# cite: what Enter copies; {key} is the entry's key.",
+        f"cite = {q(cfg.cite)}",
+        "",
+    ]
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return path

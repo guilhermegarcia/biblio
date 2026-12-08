@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
 from rich.text import Text
 from textual.app import ComposeResult
@@ -108,7 +109,7 @@ class IssuesScreen(ModalScreen[str]):
         Binding("escape,q,exclamation_mark", "close", "Close"),
     ]
 
-    def __init__(self, recheck: Callable[[], tuple[list[Issue], int]], edit: Callable[[str], None],
+    def __init__(self, recheck: Callable[[], tuple[list[Issue], int]], edit: Callable[[Issue], None],
                  toggle_accept: Callable[[Issue], str] | None = None):
         super().__init__()
         self.recheck = recheck
@@ -151,6 +152,7 @@ class IssuesScreen(ModalScreen[str]):
         ol = self.query_one("#issues", OptionList)
         where = ol.highlighted if keep else None
         self.shown = [i for i in self.all_issues if self._visible(i)]
+        self.several = len({i.file for i in self.all_issues}) > 1
         live = [i for i in self.all_issues if not i.accepted]
         counts = {s: sum(1 for i in live if i.severity == s) for s in (ERROR, WARNING, INFO)}
         n_accepted = len(self.all_issues) - len(live)
@@ -171,7 +173,7 @@ class IssuesScreen(ModalScreen[str]):
                      style="dim" if i.accepted else SEVERITY_STYLE[i.severity])
             t.append(f"{i.key or '(file)':<24} ", style="bold")
             t.append(i.message + (" (accepted)" if i.accepted else ""))
-            t.append(f"  l.{i.line}", style="dim")
+            t.append(f"  {Path(i.file).name + ':' if self.several else 'l.'}{i.line}", style="dim")
             options.append(Option(t))
         ol.set_options(options)
         if options:
@@ -204,7 +206,7 @@ class IssuesScreen(ModalScreen[str]):
         if issue is None or not issue.key:
             self.notify("nothing to edit here (a file-level note)", timeout=1.5)
             return
-        self.edit(issue.key)
+        self.edit(issue)
         self.reload(keep=True)
 
     def action_accept(self) -> None:
@@ -247,6 +249,7 @@ HELP = f"""\
                (there: Enter edit · g go to · e errors · w warnings · a all · i info
                 x accept a warning as fine (or take it back) · A show accepted)
   o            open the DOI / URL           R                  reload from disk
+  ,            settings: citation style, .bib files
   ?            this help                    q  ^q              quit (ask / at once)
 
 [b]Marks in the list[/b]

@@ -7,7 +7,8 @@ import pytest
 from biblio import config
 
 # A real library to round-trip (a copy of it): $BIBLIO_TEST_FILE, else the user's configured file.
-_real = os.environ.get("BIBLIO_TEST_FILE") or config.load().file
+_files = config.load().files
+_real = os.environ.get("BIBLIO_TEST_FILE") or (_files[0] if _files else None)
 REAL = Path(_real).expanduser() if _real else None
 
 # Both styles found in the user's file, a header comment, bare values and nested braces.
@@ -50,7 +51,7 @@ def bibpath(tmp_path: Path) -> Path:
 @pytest.fixture
 def realcopy(tmp_path: Path) -> Path:
     if REAL is None or not REAL.exists():
-        pytest.skip("no real library: set $BIBLIO_TEST_FILE or `file` in the config")
+        pytest.skip("no real library: set $BIBLIO_TEST_FILE or `files` in the config")
     p = tmp_path / "references.bib"
     shutil.copyfile(REAL, p)
     return p

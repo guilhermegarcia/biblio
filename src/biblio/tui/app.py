@@ -18,9 +18,10 @@ from textual.timer import Timer
 from textual.widgets import Footer, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
-from .. import NAME, doi, system
+from .. import NAME, config as settings, doi, system
 from ..bibfile import DuplicateKey, Entry, ExternalChange, Library, parse_entry
 from ..config import Config
+from ..shelf import Shelf
 from ..checks import check_entry, check_library
 from ..format import prepare
 from ..search import index, search
@@ -28,6 +29,7 @@ from ..text import clean, first_author
 from .layout import latin
 from .view import entry_view
 from .screens import SEVERITY_STYLE, AddScreen, ConfirmScreen, HelpScreen, IssuesScreen, QuitScreen
+from .settings import SettingsScreen
 
 CHORD_TIMEOUT = 0.8  # seconds allowed between the two keys of gg / dd
 THEME = "tokyo-night"  # Textual's built-in port of tokyonight (the user's nvim theme)
@@ -59,17 +61,20 @@ class BiblioApp(App):
         Binding("exclamation_mark", "issues", "Check", key_display="!"),
         Binding("o", "open", "Open", show=False),
         Binding("R", "reload", "Reload", show=False),
+        Binding("comma", "settings", "Settings", show=False),
         Binding("question_mark", "help", "Help", key_display="?"),
         Binding("q", "ask_quit", "Quit"),
         Binding("ctrl+q", "hard_quit", "Quit", show=False, priority=True),
     ]
 
-    def __init__(self, lib: Library, query: str = "", config: Config | None = None):
+    def __init__(self, lib: Library | Shelf, query: str = "", config: Config | None = None,
+                 files_from_config: bool = False):
         super().__init__()
-        self.lib = lib
+        self.lib = lib if isinstance(lib, Shelf) else Shelf([lib])
         self.config = config or Config()
+        self.files_from_config = files_from_config  # False: -f or $BIBLIO_FILE chose them
         self.initial_query = query
-        self.rows = index(lib.entries)
+        self.rows = index(self.lib.entries)
         self.hits: list[Entry] = []
         self.current: Entry | None = None
         self._debounce: Timer | None = None
@@ -215,7 +220,8 @@ class BiblioApp(App):
                 continue
             t.append("● ", SEVERITY_STYLE[i.severity])
             t.append(i.message + "\n")
-        t.append(f"line {e.line}", "dim")
+        where = f"{e.source.name}, line {e.line}" if self.lib.several and e.source else f"line {e.line}"
+        t.append(where, "dim")
         issues_box.update(t)
         self.query_one("#side", VerticalScroll).scroll_home(animate=False)
 
@@ -234,9 +240,9 @@ class BiblioApp(App):
     def _write(self, action, *args, keep: str | None = None, done: str = "") -> bool:
         try:
             action(*args)
-        except ExternalChange:
+        except ExternalChange as err:
             self.push_screen(
-                ConfirmScreen(f"{self.lib.path.name} changed on disk",
+                ConfirmScreen(f"{Path(str(err)).name} changed on disk",
                               "It was edited outside Biblio (Neovim, git…). Nothing was written.\n"
                               "Reload it? (Your last action is lost; redo it after the reload.)",
                               "yn", {"y": "reload", "n": "keep this view"}),
@@ -259,7 +265,7 @@ class BiblioApp(App):
             return
         body = Text(f"{first_author(e)} ({(e.get('year') or '').strip('{}')}). {clean(e.get('title') or '')}")
         self.push_screen(ConfirmScreen(f"Delete {e.key}?", body),
-                         lambda ans: self._change(self.lib.delete, e.key, about=e.key,
+                         lambda ans: self._change(self.lib.delete, e.key, e.source, about=e.key,
                                                   done=f"deleted {e.key} (u: undo)")
                          if ans == "y" else None)
 
@@ -287,7 +293,8 @@ class BiblioApp(App):
         self._touched.clear()
         self._untouched.clear()
         self._refresh(keep)
-        self.notify(f"reloaded {self.lib.path.name}", timeout=2)
+        names = ", ".join(lib.path.name for lib in self.lib.libraries)
+        self.notify(f"reloaded {names}", timeout=2)
 
     # ------------------------------------------------------------ edit in $EDITOR
     def _editor(self, text: str, name: str) -> str | None:
@@ -303,9 +310,9 @@ class BiblioApp(App):
 
     def action_edit(self) -> None:
         if self.current:
-            self._edit(self.current.key, self.current.text)
+            self._edit(self.current.key, self.current.text, self.current.source)
 
-    def _edit(self, key: str, text: str) -> None:
+    def _edit(self, key: str, text: str, source: Path | None = None) -> None:
         new = self._editor(text, key)
         if new is None:
             self.notify("no change", timeout=1.5)
@@ -315,9 +322,10 @@ class BiblioApp(App):
             self.push_screen(
                 ConfirmScreen("The entry doesn't parse", f"{entry.error}\n\n{new}", "en",
                               {"e": "edit again", "n": "discard"}),
-                lambda ans: self._edit(key, new) if ans == "e" else None)
+                lambda ans: self._edit(key, new, source) if ans == "e" else None)
             return
-        self._change(self.lib.replace, key, new, about=entry.key, keep=entry.key, done=f"saved {entry.key}")
+        self._change(self.lib.replace, key, new, source, about=entry.key, keep=entry.key,
+                     done=f"saved {entry.key}")
 
     # ------------------------------------------------------------ add
     def action_add(self) -> None:
@@ -377,7 +385,7 @@ class BiblioApp(App):
         body = Group(entry_view(entry), Text("\n" + "\n".join("● " + n for n in notes), "#e0af68")) \
             if notes else entry_view(entry)
         self.push_screen(
-            ConfirmScreen(f"Add {entry.key}?", body, "yen", {"y": "add", "e": "edit first", "n": "cancel"}),
+            ConfirmScreen(f"Add {entry.key}" + (f" to {self.lib.path.name}?" if self.lib.several else "?"), body, "yen", {"y": "add", "e": "edit first", "n": "cancel"}),
             lambda ans: self._add_answer(ans, entry_text))
 
     def _add_answer(self, ans: str, entry_text: str) -> None:
@@ -397,7 +405,7 @@ class BiblioApp(App):
     # ------------------------------------------------------------ issues, open, copy
     def action_issues(self) -> None:
         self.push_screen(IssuesScreen(lambda: (check_library(self.lib), len(self.lib.entries)),
-                                      self._edit_key, self._toggle_accept),
+                                      self._edit_issue, self._toggle_accept),
                          lambda key: self._jump(key) if key else None)
 
     def _toggle_accept(self, issue) -> str:
@@ -408,19 +416,19 @@ class BiblioApp(App):
             if issue.accepted:
                 self.lib.unmark_distinct(issue.key, issue.other)
                 return f"{issue.key} and {issue.other}: flagged again as possible duplicates"
-            self.lib.mark_distinct(issue.key, issue.other)
+            self.lib.mark_distinct(issue.key, issue.other, issue.file or None)
             return f"{issue.key} and {issue.other}: kept as distinct"
         if issue.accepted:
-            self.lib.unaccept(issue.key, issue.check)
+            self.lib.unaccept(issue.key, issue.check, issue.file or None)
             return f"{issue.key or 'file'}: flagged again"
-        self.lib.accept(issue.key, issue.check)
+        self.lib.accept(issue.key, issue.check, issue.file or None)
         return f"{issue.key or 'file'}: accepted"
 
-    def _edit_key(self, key: str) -> None:
-        """Edit an entry by key (from the check panel)."""
-        entry = self.lib.find(key)
+    def _edit_issue(self, issue) -> None:
+        """Edit the entry an issue is about (from the check panel)."""
+        entry = self.lib.find(issue.key, issue.file or None)
         if entry is not None:
-            self._edit(entry.key, entry.text)
+            self._edit(entry.key, entry.text, entry.source)
 
     def _jump(self, key: str) -> None:
         box = self.query_one("#search", Input)
@@ -501,6 +509,39 @@ class BiblioApp(App):
     def action_leave_search(self) -> None:
         if isinstance(self.focused, Input):
             self.query_one("#results").focus()
+
+    # ------------------------------------------------------------ settings
+    def action_settings(self) -> None:
+        self.push_screen(SettingsScreen(self.config), self._settings_saved)
+
+    def _settings_saved(self, new: Config | None) -> None:
+        if new is None:
+            return
+        try:
+            where = settings.save(new)
+        except OSError as err:
+            self.notify(f"settings not saved: {err}", severity="error")
+            return
+        files_changed = new.files != self.config.files
+        self.config = new
+        if not files_changed:
+            self.notify(f"saved {settings.tilde(where)}", timeout=2)
+            return
+        if not self.files_from_config:
+            self.notify("saved; this session keeps the files from -f / $BIBLIO_FILE", timeout=4)
+            return
+        try:
+            shelf = Shelf.open(new.files)
+        except (OSError, UnicodeDecodeError) as err:
+            self.notify(f"saved, but can't open: {err}", severity="error")
+            return
+        keep = self.current.key if self.current else None
+        self.lib = shelf
+        self._touched.clear()
+        self._untouched.clear()
+        self._refresh(keep)
+        n = len(new.files)
+        self.notify(f"saved · {n} file{'s' if n > 1 else ''}, {len(shelf.entries)} entries", timeout=3)
 
     def action_help(self) -> None:
         self.push_screen(HelpScreen())

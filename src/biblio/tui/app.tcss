@@ -67,7 +67,7 @@ Screen {
 }
 
 /* dialogs */
-QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen {
+QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen, SettingsScreen {
     align: center middle;
     background: $background 60%;
 }
@@ -116,4 +116,35 @@ QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen {
 
 #doi {
     margin: 1 0;
+}
+
+/* settings (,) */
+.settings-label {
+    margin: 1 0 0 0;
+}
+
+#cite {
+    width: 100%;
+    border: none;
+    padding: 0;
+}
+
+#files {
+    height: auto;
+    max-height: 8;
+    border: none;
+    margin: 0;
+}
+
+#files > .option-list--option-highlighted {
+    background: $panel-lighten-2;
+    text-style: none;
+}
+
+#files:focus > .option-list--option-highlighted {
+    background: $accent 35%;
+}
+
+#add-file {
+    margin: 0 0 1 0;
 }

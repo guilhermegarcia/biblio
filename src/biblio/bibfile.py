@@ -42,6 +42,7 @@ class Entry:
     text: str  # the exact source text, from @ to the closing brace
     error: str | None = None  # set when the entry couldn't be parsed cleanly
     line: int = 0  # 1-based line of the @ in the file (set by Library)
+    source: Path | None = field(default=None, compare=False, repr=False)  # the file (set by Library)
 
     def get(self, name: str) -> str | None:
         name = name.lower()
@@ -288,6 +289,7 @@ class Library:
         for b in self.blocks:
             if isinstance(b, Entry):
                 b.line = line
+                b.source = self.path
                 line += b.text.count("\n")
             else:
                 line += b.count("\n")
