@@ -104,7 +104,9 @@ User-facing docs: README.md. This file records decisions and pitfalls.
   Tests never touch the real file.
 - Pilot: `/` selects the query, so send `backspace` to clear it, never `ctrl+a`
   (in an Input it moves the cursor). Stub `app._editor` and `doi.fetch`.
-- Screenshots for the README: CleanShot captures the user takes in Ghostty; ask for them.
+- Screenshots for the README: CleanShot captures the user takes in Ghostty; ask for them. They live
+  in `docs/` (screenshot.png, help.png; `oxipng -o 4 --strip safe`, lossless), linked by absolute
+  raw.githubusercontent.com URLs as in conj, so PyPI shows them too (at the next release).
 
 ## Environment
 

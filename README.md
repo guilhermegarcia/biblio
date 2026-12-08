@@ -14,6 +14,10 @@ hand-curated, git-tracked `.bib` that you also edit by hand.
 
 By [Guilherme D. Garcia](https://gdgarcia.ca).
 
+![Biblio: the list of matches above, the highlighted entry below](https://raw.githubusercontent.com/guilhermegarcia/biblio/main/docs/screenshot.png)
+
+![Biblio's help screen with the keys and the search syntax](https://raw.githubusercontent.com/guilhermegarcia/biblio/main/docs/help.png)
+
 ## Install
 
 Python 3.12+. With [uv](https://docs.astral.sh/uv/) (recommended) or pipx:
