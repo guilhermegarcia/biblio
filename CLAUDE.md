@@ -126,7 +126,7 @@ User-facing docs: README.md. This file records decisions and pitfalls.
   VerticalScroll with `auto` size collapses to nothing.
 - **Ctrl-p is a plain menu (user's call, 2026-12-08):** no searchable command palette
   (`ENABLE_COMMAND_PALETTE = False`). `tui/menu.py` (copied as is in conj and lexis: keep in
-  step): `MenuScreen` (j/k, Enter, Esc; each item shows its own key) with Settings, Check,
+  step): `MenuScreen` (j/k, Enter, Esc; each item shows its own key) with Settings, "Check the library for problems" (user wanted more than "Check"),
   Theme, Reload, Help, Quit; `ThemeScreen` previews the highlighted theme, Enter keeps, Esc
   restores. Biblio saves the chosen theme to the config (`theme`), restored on start;
   `SettingsScreen` saves with `dataclasses.replace` so it keeps the theme.

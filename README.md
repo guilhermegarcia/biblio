@@ -104,7 +104,7 @@ Terms of 5 letters or fewer match exactly. Longer ones forgive about one typo.
 | `o` | open the DOI or URL |
 | `R` | reload the files from disk |
 | `,` | settings: citation style, layout, `.bib` files |
-| `Ctrl-p` | menu (`j`/`k`, `Enter`): settings, check, theme (previewed as you move; your choice is saved), reload, help, quit |
+| `Ctrl-p` | menu (`j`/`k`, `Enter`): settings, check the library for problems, theme (previewed as you move; your choice is saved), reload, help, quit |
 | `?` | help |
 | `q` `Ctrl-q` | quit (asks / at once) |
 

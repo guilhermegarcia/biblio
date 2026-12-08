@@ -152,7 +152,7 @@ def test_ctrl_p_is_a_plain_menu(bibpath):
             await pilot.press("escape", "ctrl+p")
             await pilot.pause()
             assert isinstance(app.screen, MenuScreen)
-            assert [i.label for i in app.screen.items] == ["Settings", "Check", "Theme", "Reload", "Help", "Quit"]
+            assert [i.label for i in app.screen.items] == ["Settings", "Check the library for problems", "Theme", "Reload", "Help", "Quit"]
             await pilot.press("j", "j", "j", "j", "enter")   # Help
             await pilot.pause()
             assert type(app.screen).__name__ == "HelpScreen"

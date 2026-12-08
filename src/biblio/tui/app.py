@@ -510,7 +510,7 @@ class BiblioApp(App):
     def action_menu(self) -> None:
         self.push_screen(MenuScreen([
             MenuItem("Settings", ",", self.action_settings),
-            MenuItem("Check", "!", self.action_issues),
+            MenuItem("Check the library for problems", "!", self.action_issues),
             MenuItem("Theme", "", self.action_theme),
             MenuItem("Reload", "R", self.action_reload),
             MenuItem("Help", "?", self.action_help),
