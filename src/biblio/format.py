@@ -72,6 +72,8 @@ def make_key(entry: Entry, taken: set[str]) -> str:
 def prepare(text: str, taken: set[str]) -> str:
     """Pasted or fetched BibTeX → a formatted entry with a fresh key."""
     entry = parse_entry(text.strip())
-    if entry.error or not entry.type:
+    # The key is replaced, so a missing or odd one is fine: R's citation() writes @Manual{,
+    key_only = entry.error == f"bad key {entry.key!r}"
+    if (entry.error and not key_only) or not entry.type:
         raise ValueError(entry.error or "not a BibTeX entry")
     return normalize(entry, make_key(entry, taken))

@@ -303,3 +303,23 @@ def test_at_key_falls_back_to_prefix(bibpath):
     assert [e.key for e in search(rows, "@Hayes")] == ["Hayes2009"]       # no key Hayes: prefix
     assert [e.key for e in search(rows, "@hay")] == ["Hayes2009"]         # case and accents ignored
     assert search(rows, "@Nobody") == []
+
+
+R_CITATION = """  @Manual{,
+    title = {tibble: Simple Data Frames},
+    author = {Kirill Müller and Hadley Wickham},
+    year = {2026},
+    note = {R package version 3.3.1},
+    url = {https://CRAN.R-project.org/package=tibble},
+    doi = {10.32614/CRAN.package.tibble},
+  }"""
+
+
+def test_prepare_accepts_an_empty_key():
+    """R's citation() writes @Manual{, : the key is replaced anyway."""
+    from biblio.format import prepare
+    out = prepare(R_CITATION, set())
+    assert out.startswith("@manual{Muller2026,")
+    assert "tibble: Simple Data Frames" in out
+    with pytest.raises(ValueError):
+        prepare("@misc{,\n  title = {unbalanced\n}", set())  # a broken field is still an error

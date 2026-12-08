@@ -315,11 +315,37 @@ def test_paste_bibtex_into_the_add_box(bibpath, pasted, added):
                 if "\n" not in pasted:
                     assert box.value == pasted   # a DOI stays in the box
                 else:
+                    await pilot.press("ctrl+s")              # two entries: refused at Ctrl-s
+                    await pilot.pause()
                     assert app.screen is app.screen_stack[0]  # back, with a warning
                 return
+            area = app.screen.query_one("#bibtex")       # an editable box first, nothing checked
+            assert area.text == pasted and app.focused is area
+            area.load_text(area.text.replace("Handout", "Handout, revised"))  # an edit
+            await pilot.press("ctrl+s")
+            await pilot.pause()
             assert isinstance(app.screen, ConfirmScreen)  # "Add Doe2025?" like a DOI
             await pilot.press("y")
             await pilot.pause()
         text = bibpath.read_text(encoding="utf-8")
         assert "A talk with no DOI" in text and "@unpublished{Doe2025," in text
+        assert "Handout, revised" in text
+    run(go())
+
+
+
+def test_pasted_entry_esc_cancels(bibpath):
+    from textual import events
+
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.press("escape", "a")
+            await pilot.pause()
+            app.screen.query_one("#doi").post_message(events.Paste(NO_DOI))
+            await pilot.pause()
+            await pilot.press("escape")
+            await pilot.pause()
+            assert app.screen is app.screen_stack[0]
+        assert "A talk with no DOI" not in bibpath.read_text(encoding="utf-8")
     run(go())

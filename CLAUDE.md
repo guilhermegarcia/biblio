@@ -136,7 +136,11 @@ User-facing docs: README.md. This file records decisions and pitfalls.
   Every setting persists in `config.toml` (tested across a restart).
 - **Paste BibTeX into the add box (user's call, 2026-12-08):** `a` takes a DOI or a pasted entry
   (for works without a DOI). `AddInput._on_paste` sees the whole bracketed paste (Input would
-  keep only its first line) and answers `PASTED + text`; `_propose_pasted` wants exactly one
+  keep only its first line) and swaps the box for an editable `TextArea` (#bibtex) holding it:
+  nothing is checked until Ctrl-s (user's call: fix it before it's assessed), which answers
+  `PASTED + text`. TextArea keeps its default Tab (with `tab_behavior="indent"` Esc moves
+  focus and couldn't cancel). `format.prepare` ignores a bad or empty key (R's `citation()`
+  writes `@Manual{,`): the key is replaced anyway; `_propose_pasted` wants exactly one
   entry (several: refused, "one at a time"), then the usual `_propose` (format, fresh key, y/e/n).
   Textual runs each class's `_on_paste` in turn: never call `super()._on_paste` (a DOI was
   pasted twice); use `prevent_default()` to skip Input's handler. Empty Enter: the clipboard.

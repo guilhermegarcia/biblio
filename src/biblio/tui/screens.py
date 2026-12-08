@@ -17,7 +17,7 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Input, OptionList, Static
+from textual.widgets import Input, OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
 from .. import AUTHOR, NAME, WEBSITE, __version__
@@ -87,26 +87,49 @@ class AddInput(Input):
         if BIBTEX_START.search(event.text or ""):
             event.prevent_default()
             event.stop()
-            self.screen.dismiss(PASTED + event.text)
+            self.screen.edit_pasted(event.text)
 
 
 class AddScreen(ModalScreen[str]):
-    """a: a DOI (or a doi.org link), or a pasted BibTeX entry. Empty + Enter: BibTeX from the clipboard."""
+    """a: a DOI (or a doi.org link), or a pasted BibTeX entry. Empty + Enter: BibTeX from the clipboard.
 
-    BINDINGS = [Binding("escape", "cancel", "Cancel")]
+    A pasted entry opens in an editable box first (user's call): fix it there, then Ctrl-s
+    goes on to the usual "Add X?" (formatted, fresh key). Nothing is checked before.
+    """
+
+    BINDINGS = [
+        Binding("escape", "cancel", "Cancel"),
+        Binding("ctrl+s", "use_pasted", "Add", priority=True),
+    ]
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog wide"):
             yield Static("[b]Add an entry[/b]")
             yield AddInput(placeholder="a DOI or doi.org link, or paste a BibTeX entry", id="doi")
-            yield Static("[b]Enter[/b] fetch the DOI from doi.org · paste BibTeX: shown first, then added\n"
-                         "empty [b]Enter[/b]: BibTeX from the clipboard · [b]Esc[/b] cancel", classes="dialog-keys")
+            yield Static("[b]Enter[/b] fetch the DOI from doi.org · paste BibTeX: you can edit it first\n"
+                         "empty [b]Enter[/b]: BibTeX from the clipboard · [b]Esc[/b] cancel",
+                         classes="dialog-keys", id="add-keys")
 
     def on_mount(self) -> None:
         self.query_one("#doi", Input).focus()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         self.dismiss(event.value.strip() or "\0clipboard")
+
+    def edit_pasted(self, text: str) -> None:
+        """Swap the one-line box for an editable one holding the pasted entry."""
+        box = self.query_one("#doi", Input)
+        area = TextArea(text.strip("\n"), id="bibtex", soft_wrap=True, show_line_numbers=False)
+        box.parent.mount(area, before=box)
+        box.remove()
+        self.query_one("#add-keys", Static).update(
+            "Edit the entry if needed · [b]Ctrl-s[/b] next (shows it as it will be added) · [b]Esc[/b] cancel")
+        area.focus()
+
+    def action_use_pasted(self) -> None:
+        areas = self.query("#bibtex")
+        if areas:
+            self.dismiss(PASTED + areas.first(TextArea).text)
 
     def action_cancel(self) -> None:
         self.dismiss("")

@@ -118,6 +118,12 @@ QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen, SettingsScreen {
     margin: 1 0;
 }
 
+#bibtex {
+    height: auto;
+    max-height: 20;
+    margin: 1 0;
+}
+
 /* settings (,) */
 .settings-label {
     margin: 1 0 0 0;

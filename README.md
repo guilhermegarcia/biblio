@@ -97,7 +97,7 @@ Terms of 5 letters or fewer match exactly. Longer ones forgive about one typo.
 | `Enter` | copy the citation (`@key` unless configured) |
 | `y` `Y` | copy the key / the whole entry |
 | `e` | edit the entry in `$VISUAL` / `$EDITOR` (else nvim, vim, vi or nano) |
-| `a` | add: type a DOI or doi.org link, or paste a BibTeX entry (for works without a DOI); empty `Enter` takes BibTeX from the clipboard |
+| `a` | add: type a DOI or doi.org link, or paste a BibTeX entry (for works without a DOI: it opens in an editable box; `Ctrl-s` goes on); empty `Enter` takes BibTeX from the clipboard |
 | `dd` | delete (asks first) |
 | `u` `Ctrl-r` | undo / redo |
 | `!` | check panel (below) |
