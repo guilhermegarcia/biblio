@@ -39,7 +39,7 @@ Run `biblio`. The first time, it asks for two things:
 - **your `.bib` files**: type a path (`Tab` completes folders and `.bib` files) and press `Enter`.
   Add as many as you like. A path that doesn't exist yet becomes a new, empty file.
 
-Press `Enter` on the empty path box (or `Ctrl-s`) to save. To change them later,
+Press `S` to save and close (`Ctrl-s` while you're in the path box). To change them later,
 press `,` in Biblio or run `biblio --settings`. `?` lists every key.
 
 ### Several files

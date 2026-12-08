@@ -43,6 +43,8 @@ User-facing docs: README.md. This file records decisions and pitfalls.
 - **Settings screen (user's call, 2026-12-07):** `,` (`tui/settings.py`): citation style
   (Typst / LaTeX / Pandoc presets; a hand-written template shows as Custom) and the file list
   (`PathInput`: Tab completes folders and .bib files; `d` removes, `K`/`J` reorder).
+  `S` saves and closes (user's call, 2026-12-08; Enter on an empty path no longer saves);
+  in the path box `S` is a letter (Textual skips printable bindings in an Input), so Ctrl-s too.
   `biblio --settings` opens it alone (the user couldn't find `,`). It also runs alone on first run (`SetupApp`) when nothing names a file and stdin/stdout are
   a terminal. Config key `files` (list); `file` (one) still read. `config.save` writes TOML by
   hand (json.dumps strings are valid TOML), paths with `~`. The screen binds its own

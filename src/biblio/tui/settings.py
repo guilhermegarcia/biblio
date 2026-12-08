@@ -55,9 +55,11 @@ class PathInput(Input):
 
 
 class SettingsScreen(ModalScreen[Config | None]):
-    """Dismisses with the new Config (Ctrl-s, or Enter on an empty path), None on Esc."""
+    """Dismisses with the new Config (S, or Ctrl-s from the path box), None on Esc."""
 
     BINDINGS = [
+        # S saves and closes (user's call); in the path box S is a letter, so Ctrl-s too.
+        Binding("S", "save", "Save"),
         Binding("ctrl+s", "save", "Save", priority=True),
         Binding("escape", "cancel", "Cancel"),
         # The screen's own Tab: the app refuses its actions while a dialog is up.
@@ -93,9 +95,9 @@ class SettingsScreen(ModalScreen[Config | None]):
             yield OptionList(id="files")
             yield PathInput(placeholder="add a .bib file: type a path, Tab completes, Enter adds",
                             suggester=PathSuggester(), id="add-file")
-            yield Static("[b]Tab[/b] next · in the list: [b]d[/b] remove, [b]K[/b] [b]J[/b] move up / down · "
-                         "[b]Ctrl-s[/b] or [b]Enter[/b] on an empty path: save · [b]Esc[/b] "
-                         + ("quit" if self.first_run else "cancel"), classes="dialog-keys")
+            yield Static("[b]Tab[/b] next · in the list: [b]d[/b] remove, [b]K[/b] [b]J[/b] move up / down\n"
+                         "[b]S[/b] save and close (in the path box: [b]Ctrl-s[/b]) · [b]Esc[/b] "
+                         + ("quit" if self.first_run else "cancel without saving"), classes="dialog-keys")
 
     def on_mount(self) -> None:
         self._fill()
@@ -121,8 +123,7 @@ class SettingsScreen(ModalScreen[Config | None]):
         event.stop()
         value = event.value.strip()
         if not value:
-            self.action_save()
-            return
+            return  # nothing to add (S saves)
         path = Path(value).expanduser().resolve()
         if path.is_dir():
             self.notify("that's a folder: give a .bib file", severity="warning")

@@ -129,7 +129,11 @@ def test_settings_screen_adds_files_and_style(bibpath, tmp_path, monkeypatch):
             await pilot.press("tab", "tab")           # the file list, then the path box
             assert app.focused.id == "add-file"
             await pilot.press(*str(other)[:-4], "tab", "enter")   # Tab completes .bib; Enter adds
-            await pilot.press("enter")                # empty: saves
+            await pilot.press("enter")                # empty: nothing (no longer saves)
+            assert isinstance(app.screen, SettingsScreen)
+            await pilot.press("S")                    # in the path box: a letter
+            assert screen.query_one("#add-file").value == "S"
+            await pilot.press("backspace", "shift+tab", "S")   # in the list: save and close
             await pilot.pause()
             assert app.query_one("#body").has_class("stacked")  # applied at once
         assert app.config.cite == r"\cite{{key}}"
