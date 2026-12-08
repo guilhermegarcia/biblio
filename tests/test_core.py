@@ -323,3 +323,12 @@ def test_prepare_accepts_an_empty_key():
     assert "tibble: Simple Data Frames" in out
     with pytest.raises(ValueError):
         prepare("@misc{,\n  title = {unbalanced\n}", set())  # a broken field is still an error
+
+
+def test_prepare_keeps_a_pasted_key_when_free():
+    from biblio.format import prepare
+    mine = R_CITATION.replace("@Manual{,", "@Manual{tibble,")
+    assert prepare(mine, set(), keep_key=True).startswith("@manual{tibble,")
+    assert prepare(mine, {"tibble"}, keep_key=True).startswith("@manual{Muller2026,")  # taken
+    assert prepare(R_CITATION, set(), keep_key=True).startswith("@manual{Muller2026,")  # none
+    assert prepare(mine, set()).startswith("@manual{Muller2026,")  # a DOI's: always fresh

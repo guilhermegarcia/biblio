@@ -69,11 +69,17 @@ def make_key(entry: Entry, taken: set[str]) -> str:
     raise ValueError(f"no free key for {key}")
 
 
-def prepare(text: str, taken: set[str]) -> str:
-    """Pasted or fetched BibTeX → a formatted entry with a fresh key."""
+def prepare(text: str, taken: set[str], keep_key: bool = False) -> str:
+    """Pasted or fetched BibTeX → a formatted entry.
+
+    The key: with `keep_key` (a pasted entry: the user may have typed it), the entry's own
+    key if it is usable and free; otherwise, and always for a DOI's, a fresh SurnameYEAR.
+    """
     entry = parse_entry(text.strip())
-    # The key is replaced, so a missing or odd one is fine: R's citation() writes @Manual{,
-    key_only = entry.error == f"bad key {entry.key!r}"
-    if (entry.error and not key_only) or not entry.type:
+    # A missing or odd key is fine, it gets a fresh one: R's citation() writes @Manual{,
+    bad_key = entry.error == f"bad key {entry.key!r}"
+    if (entry.error and not bad_key) or not entry.type:
         raise ValueError(entry.error or "not a BibTeX entry")
+    if keep_key and not bad_key and entry.key not in taken:
+        return normalize(entry, entry.key)
     return normalize(entry, make_key(entry, taken))

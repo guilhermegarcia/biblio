@@ -362,16 +362,20 @@ class BiblioApp(App):
         elif len(entries) > 1:
             self.notify(f"{len(entries)} entries {where}: add them one at a time", severity="warning")
         else:
-            self._propose(entries[0].text)
+            self._propose(entries[0].text, keep_key=True)
 
-    def _propose(self, text: str) -> None:
+    def _propose(self, text: str, keep_key: bool = False) -> None:
+        """A new entry, formatted, for y/e/n. `keep_key`: pasted, so its own key if free."""
         try:
-            entry_text = prepare(text, self.lib.keys())
+            entry_text = prepare(text, self.lib.keys(), keep_key=keep_key)
         except ValueError as err:
             self.notify(f"can't read that BibTeX: {err}", severity="error")
             return
         entry = parse_entry(entry_text)
         notes = [i.message for i in check_entry(entry) if i.severity != "info"]
+        wanted = parse_entry(text.strip()).key
+        if keep_key and wanted and wanted != entry.key and wanted in self.lib.keys():
+            notes.insert(0, f"the key {wanted} is taken: using {entry.key} (e to change it)")
         if dup := self._has_doi(entry.get("doi") or ""):
             notes.insert(0, f"same DOI as {dup}")
         body = Group(entry_view(entry), Text("\n" + "\n".join("● " + n for n in notes), "#e0af68")) \

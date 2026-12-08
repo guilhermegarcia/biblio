@@ -18,6 +18,9 @@ User-facing docs: README.md. This file records decisions and pitfalls.
 - **Edited entries are saved as typed** in `$EDITOR`. Only *new* entries (DOI,
   clipboard) are formatted (`format.py`): tab, field padded to 12, ` = `, braces, no comma
   after the last field, canonical field order, keys `SurnameYEAR` + b, c… (the file's majority: 4283 of 6090).
+  Exception (user's call, 2026-12-08): a *pasted* entry keeps its own key if usable and free
+  (`prepare(keep_key=True)`; the user may have typed it in the edit box); a DOI's always gets
+  `SurnameYEAR`. A taken key falls back to `SurnameYEAR`, with a note in the Add dialog.
 - **Saving is immediate** (atomic temp file + `os.replace`, mode kept). `u`/`Ctrl-r` undo
   through whole-text snapshots in `Library` (exact bytes). Before every write the file's
   sha256 is compared with the loaded one; a mismatch raises `ExternalChange` and the

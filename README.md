@@ -117,7 +117,8 @@ yellow `·` one with a warning. `?` explains the marks too.
   `u` undoes within the session; git is the long-term safety net.
 - **Surgically.** Untouched entries keep their exact bytes. An entry you edit is saved as you typed it.
   New entries (DOI, pasted BibTeX) use the file's majority style: tab indent, `=` aligned,
-  every value braced, `SurnameYEAR` keys (`Nelson2025`, then `Nelson2025b`).
+  every value braced, `SurnameYEAR` keys (`Nelson2025`, then `Nelson2025b`). A pasted
+  entry keeps its own key if it has one that is free (type one in the edit box).
 - **Never over someone else's change.** If the file changed on disk since Biblio
   loaded it (Neovim, `git checkout`), Biblio refuses to write and offers a reload.
 

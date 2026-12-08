@@ -328,7 +328,7 @@ def test_paste_bibtex_into_the_add_box(bibpath, pasted, added):
             await pilot.press("y")
             await pilot.pause()
         text = bibpath.read_text(encoding="utf-8")
-        assert "A talk with no DOI" in text and "@unpublished{Doe2025," in text
+        assert "A talk with no DOI" in text and "@unpublished{whatever," in text  # its own key kept
         assert "Handout, revised" in text
     run(go())
 
