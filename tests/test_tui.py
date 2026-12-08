@@ -349,3 +349,28 @@ def test_pasted_entry_esc_cancels(bibpath):
             assert app.screen is app.screen_stack[0]
         assert "A talk with no DOI" not in bibpath.read_text(encoding="utf-8")
     run(go())
+
+
+def test_dd_in_the_check_panel_deletes_after_asking(bibpath):
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.press("escape", "exclamation_mark")
+            await pilot.pause()
+            panel = app.screen
+            await pilot.press("e")                 # errors only: Berm2001
+            assert [i.key for i in panel.shown] == ["Berm2001"]
+            await pilot.press("d", "d")
+            await pilot.pause()
+            assert isinstance(app.screen, ConfirmScreen)
+            await pilot.press("n")                 # not this time
+            await pilot.pause()
+            assert app.screen is panel and "Berm2001" in bibpath.read_text(encoding="utf-8")
+            await pilot.press("d", "d", "y")
+            await pilot.pause()
+            assert app.screen is panel and panel.shown == []   # back, re-checked
+            assert "Berm2001" not in bibpath.read_text(encoding="utf-8")
+            await pilot.press("escape", "u")         # undo, from the main list
+            await pilot.pause()
+            assert bibpath.read_text(encoding="utf-8") == SAMPLE
+    run(go())

@@ -245,6 +245,9 @@ class BiblioApp(App):
         e = self.current
         if not e or not self._second_of("d"):
             return
+        self._confirm_delete(e)
+
+    def _confirm_delete(self, e: Entry) -> None:
         body = Text(f"{first_author(e)} ({(e.get('year') or '').strip('{}')}). {clean(e.get('title') or '')}")
         self.push_screen(ConfirmScreen(f"Delete {e.key}?", body),
                          lambda ans: self._change(self.lib.delete, e.key, e.source, about=e.key,
@@ -401,7 +404,7 @@ class BiblioApp(App):
     # ------------------------------------------------------------ issues, open, copy
     def action_issues(self) -> None:
         self.push_screen(IssuesScreen(lambda: (check_library(self.lib), len(self.lib.entries)),
-                                      self._edit_issue, self._toggle_accept),
+                                      self._edit_issue, self._toggle_accept, self._delete_issue),
                          lambda key: self._jump(key) if key else None)
 
     def _toggle_accept(self, issue) -> str:
@@ -419,6 +422,12 @@ class BiblioApp(App):
             return f"{issue.key or 'file'}: flagged again"
         self.lib.accept(issue.key, issue.check, issue.file or None)
         return f"{issue.key or 'file'}: accepted"
+
+    def _delete_issue(self, issue) -> None:
+        """dd in the check panel: the entry the issue is about, asked like dd in the list."""
+        entry = self.lib.find(issue.key, issue.file or None)
+        if entry is not None:
+            self._confirm_delete(entry)
 
     def _edit_issue(self, issue) -> None:
         """Edit the entry an issue is about (from the check panel)."""

@@ -147,3 +147,7 @@ User-facing docs: README.md. This file records decisions and pitfalls.
   entry (several: refused, "one at a time"), then the usual `_propose` (format, fresh key, y/e/n).
   Textual runs each class's `_on_paste` in turn: never call `super()._on_paste` (a DOI was
   pasted twice); use `prevent_default()` to skip Input's handler. Empty Enter: the clipboard.
+- **Check panel: dd deletes, and its title (user's call, 2026-12-08):** `dd` in the panel asks
+  like `dd` in the list (`IssuesScreen.delete` → `app._delete_issue` → `_confirm_delete`), is
+  undoable with `u` from the main list, and the panel re-checks on resume. The panel is titled
+  "Problems in the library", matching the menu's "Check the library for problems".

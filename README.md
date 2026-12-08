@@ -100,7 +100,7 @@ Terms of 5 letters or fewer match exactly. Longer ones forgive about one typo.
 | `a` | add: type a DOI or doi.org link, or paste a BibTeX entry (for works without a DOI: it opens in an editable box; `Ctrl-s` goes on); empty `Enter` takes BibTeX from the clipboard |
 | `dd` | delete (asks first) |
 | `u` `Ctrl-r` | undo / redo |
-| `!` | check panel (below) |
+| `!` | problems in the library (below) |
 | `o` | open the DOI or URL |
 | `R` | reload the files from disk |
 | `,` | settings: citation style, layout, `.bib` files |
@@ -139,12 +139,13 @@ yellow `·` one with a warning. `?` explains the marks too.
   - articles without a DOI
   - BibDesk leftovers (`owner`, `date-added`)
 
-### Check panel (`!`)
+### Problems in the library (`!`)
 
 | Key | Action |
 |---|---|
 | `j` `k` | move |
 | `Enter` | edit the entry; after `:wq` you're back, re-checked, on the next issue |
+| `dd` | delete the entry (asks first; `u` in the main list undoes it) |
 | `g` | go to the entry in the main list |
 | `e` `w` `a` | errors only · warnings only · all |
 | `i` | add info notes |

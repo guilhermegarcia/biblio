@@ -152,16 +152,19 @@ class IssuesScreen(ModalScreen[str]):
         Binding("a", "only('all')", "All"),
         Binding("i", "toggle_info", "Info"),
         Binding("x", "accept", "Accept"),
+        Binding("d", "delete", "Delete"),
         Binding("A", "toggle_accepted", "Show accepted"),
         Binding("escape,q,exclamation_mark", "close", "Close"),
     ]
 
     def __init__(self, recheck: Callable[[], tuple[list[Issue], int]], edit: Callable[[Issue], None],
-                 toggle_accept: Callable[[Issue], str] | None = None):
+                 toggle_accept: Callable[[Issue], str] | None = None,
+                 delete: Callable[[Issue], None] | None = None):
         super().__init__()
         self.recheck = recheck
         self.edit = edit
         self.toggle_accept = toggle_accept
+        self.delete = delete  # dd: asks first (the app's dialog), then the panel is re-checked
         self.show_accepted = False
         self.all_issues: list[Issue] = []
         self.total = 0
@@ -173,7 +176,7 @@ class IssuesScreen(ModalScreen[str]):
         with Vertical(classes="dialog issues"):
             yield Static(id="issues-head")
             yield OptionList(id="issues")
-            yield Static("[b]j/k[/b] move · [b]Enter[/b] edit · [b]g[/b] go to entry · "
+            yield Static("[b]j/k[/b] move · [b]Enter[/b] edit · [b]dd[/b] delete · [b]g[/b] go to entry · "
                          "[b]e[/b] errors · [b]w[/b] warnings · [b]a[/b] all · [b]i[/b] info · "
                          "[b]x[/b] accept · [b]A[/b] show accepted · [b]Esc[/b] close", classes="dialog-keys")
 
@@ -208,7 +211,7 @@ class IssuesScreen(ModalScreen[str]):
             mark[self.only] = " ◂"
         hidden = " [dim](hidden)[/dim]" if self.only == "all" and not self.show_info else ""
         self.query_one("#issues-head", Static).update(
-            f"[b]Check[/b] · {self.total} entries · [#f7768e]{counts[ERROR]} errors{mark[ERROR]}[/] · "
+            f"[b]Problems in the library[/b] · {self.total} entries · [#f7768e]{counts[ERROR]} errors{mark[ERROR]}[/] · "
             f"[#e0af68]{counts[WARNING]} warnings{mark[WARNING]}[/] · [#7dcfff]{counts[INFO]} info[/]{hidden}"
             + (f" · [dim]{n_accepted} accepted" + (" (shown)" if self.show_accepted else "") + "[/dim]"
                if n_accepted else "")
@@ -255,6 +258,16 @@ class IssuesScreen(ModalScreen[str]):
             return
         self.edit(issue)
         self.reload(keep=True)
+
+    def action_delete(self) -> None:
+        """dd: delete the entry this issue is about (the app asks first; u undoes it later)."""
+        if self.delete is None or not self.app._second_of("d"):
+            return
+        issue = self._current()
+        if issue is None or not issue.key:
+            self.notify("nothing to delete here (a file-level note)", timeout=1.5)
+            return
+        self.delete(issue)
 
     def action_accept(self) -> None:
         """x: accept this warning (it's fine), or take an accepted one back."""
@@ -306,7 +319,7 @@ KEYS = _table("Keys", (), [
     ("Copy", [("Enter", "the citation (style: ,)"), ("y", "the key"), ("Y", "the whole entry")]),
     ("Change", [("e", "edit in $EDITOR"), ("a", "add (DOI or BibTeX)"),
                 ("dd", "delete (asks first)"), ("u  ^r", "undo / redo")]),
-    ("More", [("!", "check panel (below)"), ("o", "open the DOI / URL"), ("R", "reload from disk"),
+    ("More", [("!", "library problems (below)"), ("o", "open the DOI / URL"), ("R", "reload from disk"),
               (", (comma)", "settings (style, layout…)"), ("?", "this help"),
               ("q  ^q", "quit (asks / at once)")]),
 ])
@@ -319,8 +332,9 @@ SEARCH = _table("Search", (), [("", [
     ("@Hayes2009", "that key"),
     ("@Hayes", "no such key: as ^Hayes"),
 ])])
-CHECK = _table("Check panel (!)", (), [("", [
+CHECK = _table("Problems in the library (!)", (), [("", [
     ("Enter", "edit, then come back"),
+    ("dd", "delete the entry (asks)"),
     ("g", "go to it in the list"),
     ("e  w  a", "errors · warnings · all"),
     ("i", "add info notes"),
