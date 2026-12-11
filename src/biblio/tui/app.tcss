@@ -67,7 +67,7 @@ Screen {
 }
 
 /* dialogs */
-QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen, SettingsScreen, PdfScreen, EntryPicker {
+QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen, SettingsScreen, PdfScreen, EntryPicker, MoveScreen {
     align: center middle;
     background: $background 60%;
 }
@@ -152,7 +152,7 @@ QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen, SettingsScreen, 
     background: $accent 35%;
 }
 
-#add-file, #pdf-dir {
+#add-file, #pdf-dir, #move-folder, #move-name {
     margin: 0 0 1 0;
 }
 

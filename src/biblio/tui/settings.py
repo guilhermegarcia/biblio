@@ -24,14 +24,15 @@ class PathSuggester(Suggester):
     """Completes folders and files ending in `suffix` (None: folders only), keeping what was
     typed (~ stays ~)."""
 
-    def __init__(self, suffix: str | None = ".bib") -> None:
+    def __init__(self, suffix: str | None = ".bib", base: Path | None = None) -> None:
         super().__init__(use_cache=False, case_sensitive=True)
         self.suffix = suffix
+        self.base = base  # paths typed relative to this folder (the PDF folder, when moving a PDF in)
 
     async def get_suggestion(self, value: str) -> str | None:
         if not value:
             return None
-        typed = Path(value).expanduser()
+        typed = self.base / value if self.base else Path(value).expanduser()
         folder, stem = (typed, "") if value.endswith("/") else (typed.parent, typed.name)
         try:
             names = sorted(folder.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))

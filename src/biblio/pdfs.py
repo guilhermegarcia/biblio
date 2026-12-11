@@ -17,17 +17,21 @@ Matching reads the common ways people name papers:
 
 from __future__ import annotations
 
+import logging
 import os
 import re
+import shlex
 import shutil
 import stat
 import unicodedata
+import urllib.parse
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from rapidfuzz import fuzz, process
 
+from . import doi as doi_
 from .bibfile import Entry
 from .text import authors, clean, fold, surname
 
@@ -191,6 +195,7 @@ class Matcher:
         self.known: list[_Known] = []
         self.by_surname: dict[str, list[int]] = {}
         self.by_key: dict[str, int] = {}
+        self.by_doi: dict[str, int] = {}
         for e in entries:
             people = authors(e.get("author")) or authors(e.get("editor"))
             names = [squash(surname(p)) for p in people]
@@ -202,11 +207,16 @@ class Matcher:
             i = len(self.known)
             self.known.append(_Known(e, names, lasts, (e.get("year") or "").strip("{} "), title))
             self.by_key.setdefault(e.key, i)
+            if d := doi_.extract(e.get("doi") or ""):
+                self.by_doi.setdefault(d.lower(), i)
             for n in {*names, *(x for x in lasts if x)}:
                 self.by_surname.setdefault(n, []).append(i)
         self.titles = [k.title for k in self.known]
 
-    def suggest(self, name: str) -> Suggestion | None:
+    def suggest(self, name: str, doi: str | None = None) -> Suggestion | None:
+        """The entry the PDF `name` seems to be; `doi`: one read from the PDF itself."""
+        if doi and doi.lower() in self.by_doi:
+            return Suggestion(self.known[self.by_doi[doi.lower()]].entry, 100, CONFIDENT, "its DOI")
         info = parse_name(name)
         if info.stem in self.by_key:
             return Suggestion(self.known[self.by_key[info.stem]].entry, 100, CONFIDENT, "named after the key")
@@ -386,6 +396,70 @@ def _one_pdf_per_entry(items: list[Item], linked: set) -> None:
                 best[ident] = item
         else:
             best[ident] = item
+
+
+# ---------------------------------------------------------------- reading a PDF, dropped files
+
+def doi_in_pdf(path: Path, pages: int = 2) -> str | None:
+    """A DOI from the PDF itself: its metadata, then the text of its first pages. Reads the
+    file: a cloud file that is online only gets downloaded. None if there's none (or the
+    file can't be read)."""
+    logging.getLogger("pypdf").setLevel(logging.ERROR)  # its warnings would draw over the TUI
+    try:
+        from pypdf import PdfReader
+        reader = PdfReader(path)
+        for value in (reader.metadata or {}).values():
+            if isinstance(value, str) and (found := doi_.extract(value)):
+                return found
+        root = reader.trailer["/Root"]
+        if "/Metadata" in root:  # XMP: prism:doi, dc:identifier
+            xmp = root["/Metadata"].get_object().get_data().decode("utf-8", "replace")
+            if found := doi_.extract(xmp):
+                return found.split("<")[0]
+        for page in reader.pages[:pages]:
+            if found := doi_.extract(page.extract_text() or ""):
+                return found
+    except Exception:  # noqa: BLE001 — any broken PDF: no DOI
+        return None
+    return None
+
+
+def dropped_paths(text: str) -> list[Path] | None:
+    """The PDFs a terminal pasted when files were dropped on it (`/a/b\\ c.pdf '/d e.pdf'`,
+    or file:// links), or None if the text isn't only existing PDF files."""
+    try:
+        words = shlex.split(text)  # one path per line works too: newlines are spaces here
+    except ValueError:
+        return None
+    paths = []
+    for word in words:
+        if word.startswith("file://"):
+            word = urllib.parse.unquote(urllib.parse.urlparse(word).path)
+        path = Path(word).expanduser()
+        if path.suffix.lower() != ".pdf" or not path.is_file():
+            return None
+        paths.append(path)
+    return paths or None
+
+
+def items_for(paths: list[Path], shelf, root: Path, read: bool = True) -> list[Item]:
+    """Review items for dropped files: inside the PDF folder as they are, outside ones to be
+    moved in. `read`: look for a DOI inside each local file. Already linked files are left out."""
+    matcher = Matcher(shelf.entries)
+    linked = {rel for rel, (e, _) in shelf.links.items() if e is not None}
+    items = []
+    for path in paths:
+        resolved = path.resolve()
+        inside = resolved.is_relative_to(root.resolve())
+        rel = nfc(resolved.relative_to(root.resolve()).as_posix()) if inside else str(path)
+        if inside and rel in linked:
+            continue
+        local = not online_only(path)
+        found = doi_in_pdf(path) if read and local else None
+        item = Item("new", rel, path if not inside else root / rel, not local, doi=found, outside=not inside)
+        item.suggestion = matcher.suggest(path.name, found)
+        items.append(item)
+    return items
 
 
 # ---------------------------------------------------------------- new files: name and move

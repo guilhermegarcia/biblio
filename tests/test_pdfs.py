@@ -484,3 +484,151 @@ def test_p_without_a_folder_says_so(bibpath):
             await pilot.pause()
             assert app.screen is app.screen_stack[0]
     run(go())
+
+
+# ---------------------------------------------------------------- DOIs in PDFs, dropped files
+
+from textual import events  # noqa: E402
+
+from biblio import doi  # noqa: E402
+from biblio.tui.pdfscreen import MoveScreen  # noqa: E402
+from biblio.tui.screens import ConfirmScreen  # noqa: E402
+
+
+def make_pdf(path: Path, subject: str = "") -> Path:
+    from pypdf import PdfWriter
+    w = PdfWriter()
+    w.add_blank_page(width=200, height=200)
+    if subject:
+        w.add_metadata({"/Subject": subject})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "wb") as f:
+        w.write(f)
+    return path
+
+
+def test_doi_in_pdf(tmp_path):
+    assert pdfs.doi_in_pdf(make_pdf(tmp_path / "a.pdf", "Phonology, doi:10.1017/S0952675725100055.")) \
+        == "10.1017/S0952675725100055"
+    assert pdfs.doi_in_pdf(make_pdf(tmp_path / "b.pdf")) is None
+    (tmp_path / "c.pdf").write_bytes(b"not a pdf at all")
+    assert pdfs.doi_in_pdf(tmp_path / "c.pdf") is None
+
+
+def test_dropped_paths(tmp_path):
+    a = make_pdf(tmp_path / "My Papers" / "Hayes 2009.pdf")
+    b = make_pdf(tmp_path / "b.pdf")
+    escaped = str(a).replace(" ", "\\ ")
+    assert pdfs.dropped_paths(f"{escaped} {b}") == [a, b]
+    assert pdfs.dropped_paths(f"'{a}'\n") == [a]
+    assert pdfs.dropped_paths(a.as_uri()) == [a]
+    assert pdfs.dropped_paths("10.1162/ling.2008.39.3.379") is None  # a DOI, not a file
+    assert pdfs.dropped_paths(f"{b} {tmp_path / 'missing.pdf'}") is None
+    assert pdfs.dropped_paths("@article{x, title = {it's}}") is None
+
+
+def test_items_for(more, tmp_path):
+    root = tmp_path / "Books"
+    inside = make_pdf(root / "Phonology" / "x.pdf", "doi:10.1162/ling.2008.39.3.379")
+    outside = make_pdf(tmp_path / "Downloads" / "paper.pdf")
+    items = pdfs.items_for([inside, outside], more, root)
+    assert [(i.rel, i.outside) for i in items] == [("Phonology/x.pdf", False), (str(outside), True)]
+    assert items[0].suggestion.entry.key == "Hayes2009" and items[0].suggestion.reason == "its DOI"
+    more.link_pdf("Hayes2009", "Phonology/x.pdf")
+    assert [i.rel for i in pdfs.items_for([inside], more, root)] == []  # already linked
+
+
+def test_drop_a_pdf_with_a_new_doi_adds_moves_and_links(bibpath, tmp_path, monkeypatch):
+    from test_tui import CROSSREF
+    root = tmp_path / "Books"
+    root.mkdir()
+    download = make_pdf(tmp_path / "Downloads" / "S0952675725100055.pdf", "doi:10.1017/S0952675725100055")
+    monkeypatch.setattr(doi, "fetch", lambda d: CROSSREF)
+
+    async def go():
+        app = BiblioApp(Library.open(bibpath), config=Config(pdf_dir=root))
+        async with app.run_test(size=(120, 40)) as pilot:
+            await app.workers.wait_for_complete()
+            # dropped while the search box has the focus: the terminal pastes the path
+            app.post_message(events.Paste(str(download)))  # as the terminal sends it
+            await pilot.pause()
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            assert isinstance(app.screen, ConfirmScreen)  # "Add Nelson2025?"
+            await pilot.press("y")
+            await pilot.pause()
+            assert isinstance(app.screen, MoveScreen)
+            app.screen.query_one("#move-folder").value = "Phonology"
+            await pilot.press("enter")
+            await pilot.pause()
+            assert app.query_one("#search").value == ""  # nothing typed into the query
+    run(go())
+    name = "Phonology/Nelson and Heinz (2025) - The blueprint model of production.pdf"
+    assert (root / name).exists() and not download.exists()
+    assert Library.open(bibpath).pdfs == {"Nelson2025": name}
+
+
+def test_drop_pdfs_in_the_add_box_and_on_the_list(bibpath, tmp_path, monkeypatch):
+    root = tmp_path / "Books"
+    root.mkdir()
+    known = make_pdf(tmp_path / "Downloads" / "hw.pdf", "doi:10.1162/ling.2008.39.3.379")
+    other = make_pdf(tmp_path / "Downloads" / "Zsiga - The Sounds of Language.pdf")
+    plain = make_pdf(tmp_path / "Downloads" / "scan.pdf")
+
+    async def go():
+        app = BiblioApp(Library.open(bibpath), config=Config(pdf_dir=root))
+        async with app.run_test(size=(140, 40)) as pilot:
+            await app.workers.wait_for_complete()
+            # one PDF whose DOI is in the library, dropped in the add box: moved and linked
+            await pilot.press("escape", "a")
+            await pilot.pause()
+            app.post_message(events.Paste(str(known)))
+            await pilot.pause()
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            assert isinstance(app.screen, MoveScreen)
+            await pilot.press("enter")  # the top of the folder, the proposed name
+            await pilot.pause()
+            assert app.lib.pdf_of(app.lib.find("Hayes2009")) == \
+                "Hayes and Wilson (2008) - A Maximum Entropy Model of Phonotactics.pdf"
+            # two more, dropped on the list: the review screen, with them on top
+            app.query_one("#results").focus()
+            app.post_message(events.Paste(f"'{other}' {plain}"))
+            await pilot.pause()
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            assert isinstance(app.screen, PdfScreen)
+            queued = [i for i in app.screen.shown if isinstance(i, pdfs.Item) and i.outside]
+            assert {i.name for i in queued} == {other.name, plain.name}
+            # y on the Zsiga one: its suggestion; the move dialog, then linked
+            app.screen.query_one("#pdf-list").highlighted = app.screen.shown.index(
+                next(i for i in queued if i.name == other.name))
+            await pilot.press("y")
+            await pilot.pause()
+            assert isinstance(app.screen, MoveScreen)
+            await pilot.press("enter")
+            await pilot.pause()
+            assert isinstance(app.screen, PdfScreen)
+            assert other.name not in [i.name for i in app.screen.shown if isinstance(i, pdfs.Item)]
+    run(go())
+    assert Library.open(bibpath).pdfs["zsiga2013sounds"].startswith("Zsiga (2024) - The sounds of language")
+
+
+def test_r_reads_the_doi(bibpath, tmp_path, monkeypatch):
+    root = tmp_path / "Books"
+    make_pdf(root / "scan.pdf", "doi:10.1162/ling.2008.39.3.379")
+
+    async def go():
+        app = BiblioApp(Library.open(bibpath), config=Config(pdf_dir=root))
+        async with app.run_test(size=(140, 40)) as pilot:
+            screen = await open_review(app, pilot)
+            assert screen.shown[0].suggestion is None
+            await pilot.press("r")
+            await pilot.pause()
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            assert screen.shown[0].suggestion.entry.key == "Hayes2009"
+            await pilot.press("y")
+            await pilot.pause()
+    run(go())
+    assert Library.open(bibpath).pdfs == {"Hayes2009": "scan.pdf"}

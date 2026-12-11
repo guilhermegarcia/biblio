@@ -23,6 +23,7 @@ from ..config import tilde
 from ..search import search
 from ..text import clean, first_author
 from .screens import ConfirmScreen
+from .settings import PathInput, PathSuggester
 
 LABEL = {pdfs.CONFIDENT: ("sure ", "#9ece6a"), pdfs.MAYBE: ("maybe", "#e0af68"), None: ("  –  ", "dim")}
 FILTERS = ["all", "sure", "maybe", "no match", "gone"]
@@ -44,6 +45,7 @@ class PdfScreen(ModalScreen[str]):
         Binding("slash", "pick", "Other entry"),
         Binding("a", "add", "New entry"),
         Binding("o", "open", "Open"),
+        Binding("r", "read", "Read the DOI"),
         Binding("x", "ignore", "Ignore"),
         Binding("X", "ignore_folder", "Ignore folder"),
         Binding("L", "link_all", "Link all sure"),
@@ -67,7 +69,7 @@ class PdfScreen(ModalScreen[str]):
             yield Static(id="pdf-head")
             yield OptionList(id="pdf-list")
             yield Static("[b]y[/b]/[b]Enter[/b] link · [b]/[/b] another entry · [b]a[/b] new entry (DOI, BibTeX) · "
-                         "[b]o[/b] open the PDF · [b]x[/b] ignore · [b]X[/b] ignore its folder · "
+                         "[b]o[/b] open the PDF · [b]r[/b] read its DOI · [b]x[/b] ignore · [b]X[/b] ignore its folder · "
                          "[b]L[/b] link all sure · [b]f[/b] filter · [b]A[/b] ignored · [b]g[/b] go to entry · "
                          "[b]Esc[/b] close", classes="dialog-keys")
 
@@ -167,8 +169,13 @@ class PdfScreen(ModalScreen[str]):
         if s:
             t.append(f"\n      → {describe(s.entry)}", "#7aa2f7")
             t.append(f"\n      {s.reason}", "dim")
+        elif x.doi:
+            t.append(f"\n      DOI {x.doi} in the PDF, not in the library: a adds it", "#7aa2f7")
         else:
-            t.append("\n      no match: / picks an entry, a adds one (DOI or BibTeX), x ignores it", "dim")
+            t.append("\n      no match: / picks an entry, a adds one (DOI or BibTeX), r reads the PDF for a DOI, "
+                     "x ignores it", "dim")
+        if x.doi and s:
+            t.append(f" · DOI {x.doi}", "dim")
         if x.orphan_of:
             t.append(f" · was linked to {x.orphan_of} (no such key now)", "dim")
         if x.outside:
@@ -234,6 +241,40 @@ class PdfScreen(ModalScreen[str]):
             self.notify("the PDF isn't there", timeout=1.5)
             return
         self.app.open_pdf(path)
+
+    def action_read(self) -> None:
+        """r: look for a DOI inside the PDF (an online-only file is downloaded: asks)."""
+        x = self._current()
+        if not isinstance(x, pdfs.Item) or x.kind != "new":
+            return
+        if pdfs.online_only(x.path):
+            self.app.push_screen(
+                ConfirmScreen("Download the PDF to read it?",
+                              f"{x.name} is online only: reading it downloads it from the cloud."),
+                lambda ans: self._read(x) if ans == "y" else None)
+        else:
+            self._read(x)
+
+    def _read(self, item: pdfs.Item) -> None:
+        self.notify(f"reading {item.name}…", timeout=2, markup=False)
+        self.run_worker(lambda: self._read_in_thread(item), thread=True, group="read-pdf")
+
+    def _read_in_thread(self, item: pdfs.Item) -> None:
+        found = pdfs.doi_in_pdf(item.path)
+        self.app.call_from_thread(self._read_done, item, found)
+
+    def _read_done(self, item: pdfs.Item, found: str | None) -> None:
+        if not found:
+            self.notify(f"no DOI in {item.name}: / picks an entry, a adds one", timeout=3, markup=False)
+            return
+        item.doi = found
+        if (key := self.app._has_doi(found)) is not None:
+            entry = self.app.lib.find(key)
+            item.suggestion = pdfs.Suggestion(entry, 100, pdfs.CONFIDENT, "its DOI")
+            self.notify(f"DOI {found}: {key}, y links it", timeout=3)
+        else:
+            self.notify(f"DOI {found}: not in the library, a adds it", timeout=3)
+        self._fill(keep=True)
 
     def action_ignore(self) -> None:
         """x: never offer this PDF again; on an ignore rule (A): offer again; on a gone
@@ -382,3 +423,61 @@ class EntryPicker(ModalScreen[Entry | None]):
 
     def action_cancel(self) -> None:
         self.dismiss(None)
+
+
+class MoveScreen(ModalScreen[tuple[str, str] | None]):
+    """A PDF from outside the PDF folder, about to be linked: where in the folder it goes
+    (Tab completes; a new folder is created) and its name (the pdf_name template, editable).
+    Dismisses with (folder, name), or None (Esc)."""
+
+    BINDINGS = [
+        Binding("escape", "cancel", "Cancel"),
+        Binding("ctrl+s", "move", "Move", priority=True),
+        Binding("tab", "focus_step(1)", "Next", show=False),
+        Binding("shift+tab", "focus_step(-1)", "Previous", show=False),
+    ]
+
+    def __init__(self, src, root, folder: str, name: str, key: str):
+        super().__init__()
+        self.src = src
+        self.root = root
+        self.folder = folder
+        self.name_ = name
+        self.key = key
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog wide", id="move"):
+            yield Static(Text(f"Move the PDF into {tilde(self.root)} and link it to {self.key}", style="bold"))
+            yield Static(Text(str(self.src), style="dim"))
+            yield Static("Folder [dim](in the PDF folder; Tab completes; empty: the top)[/dim]",
+                         classes="settings-label")
+            yield PathInput(self.folder, suggester=PathSuggester(None, base=self.root), id="move-folder")
+            yield Static("Name", classes="settings-label")
+            yield Input(self.name_, id="move-name")
+            yield Static("[b]Enter[/b] or [b]Ctrl-s[/b] move and link · [b]Tab[/b] next · [b]Esc[/b] cancel",
+                         classes="dialog-keys")
+
+    def on_mount(self) -> None:
+        self.query_one("#move-folder").focus()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        self.action_move()
+
+    def action_move(self) -> None:
+        folder = self.query_one("#move-folder", Input).value.strip().strip("/")
+        name = self.query_one("#move-name", Input).value.strip()
+        if not name or "/" in name:
+            self.notify("give a file name (no /)", severity="warning")
+            return
+        target = (self.root / folder).resolve()
+        if not target.is_relative_to(self.root.resolve()):
+            self.notify("that folder is outside the PDF folder", severity="warning")
+            return
+        self.dismiss((folder, name))
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    def action_focus_step(self, direction: int) -> None:
+        (self.focus_next if direction > 0 else self.focus_previous)()

@@ -22,6 +22,7 @@ from textual.widgets.option_list import Option
 
 from .. import AUTHOR, NAME, WEBSITE, __version__
 from ..checks import ERROR, INFO, WARNING, Issue
+from ..pdfs import dropped_paths
 
 SEVERITY_STYLE = {ERROR: "bold #f7768e", WARNING: "#e0af68", INFO: "#7dcfff"}
 LABEL = {ERROR: "err", WARNING: "warn", INFO: "info"}
@@ -75,6 +76,7 @@ class ConfirmScreen(ModalScreen[str]):
 
 BIBTEX_START = re.compile(r"@\s*[A-Za-z]+\s*[{(]")
 PASTED = "\0bibtex"  # AddScreen's answer for a pasted entry: PASTED + the text
+PDFS = "\0pdfs"  # AddScreen's answer for PDF files dropped on it: PDFS + one path per line
 
 
 class AddInput(Input):
@@ -84,7 +86,11 @@ class AddInput(Input):
     def _on_paste(self, event: events.Paste) -> None:
         # Textual runs every class's _on_paste in turn: no super() call, or a DOI is
         # pasted twice; prevent_default() keeps Input's own handler from running.
-        if BIBTEX_START.search(event.text or ""):
+        if self.screen.allow_pdfs and (paths := dropped_paths(event.text or "")):
+            event.prevent_default()
+            event.stop()
+            self.screen.dismiss(PDFS + "\n".join(map(str, paths)))
+        elif BIBTEX_START.search(event.text or ""):
             event.prevent_default()
             event.stop()
             self.screen.edit_pasted(event.text)
@@ -102,17 +108,21 @@ class AddScreen(ModalScreen[str]):
         Binding("ctrl+s", "use_pasted", "Add", priority=True),
     ]
 
-    def __init__(self, value: str = "", title: str = "Add an entry"):
+    def __init__(self, value: str = "", title: str = "Add an entry", allow_pdfs: bool = True):
         super().__init__()
         self.value = value
         self.title_ = title
+        self.allow_pdfs = allow_pdfs  # PDF files dropped here: answered as PDFS + paths
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog wide"):
             yield Static(Text(self.title_, style="bold"))  # a file name may hold [ ]
-            yield AddInput(self.value, placeholder="a DOI or doi.org link, or paste a BibTeX entry", id="doi")
+            yield AddInput(self.value, placeholder="a DOI or doi.org link, or paste a BibTeX entry"
+                           + (", or drop PDFs here" if self.allow_pdfs else ""), id="doi")
             yield Static("[b]Enter[/b] fetch the DOI from doi.org · paste BibTeX: you can edit it first\n"
-                         "empty [b]Enter[/b]: BibTeX from the clipboard · [b]Esc[/b] cancel",
+                         + ("drop PDF files on the window: their entries are found or added, and linked\n"
+                            if self.allow_pdfs else "")
+                         + "empty [b]Enter[/b]: BibTeX from the clipboard · [b]Esc[/b] cancel",
                          classes="dialog-keys", id="add-keys")
 
     def on_mount(self) -> None:

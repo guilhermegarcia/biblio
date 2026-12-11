@@ -28,15 +28,27 @@ from ..search import index, search
 from ..text import clean, first_author
 from .layout import latin
 from .view import entry_view
-from .screens import PASTED, SEVERITY_STYLE, AddScreen, ConfirmScreen, HelpScreen, IssuesScreen, QuitScreen
+from .screens import PASTED, PDFS, SEVERITY_STYLE, AddScreen, ConfirmScreen, HelpScreen, IssuesScreen, QuitScreen
 from .menu import MenuItem, MenuScreen, ThemeScreen
-from .pdfscreen import PdfScreen
+from .pdfscreen import MoveScreen, PdfScreen
 from .settings import SettingsScreen
 
 CHORD_TIMEOUT = 0.8  # seconds allowed between the two keys of gg / dd
 THEME = "tokyo-night"  # Textual's built-in port of tokyonight (the user's nvim theme)
 SHOWN = 400  # matches listed at most (the count says how many there are)
 TYPING_ACTIONS = {"focus_search", "leave_search", "menu", "hard_quit"}
+
+
+class SearchInput(Input):
+    """The search box. PDF files dropped on the window while it has the focus (the terminal
+    pastes their paths) go to the app, not into the query."""
+
+    def _on_paste(self, event: events.Paste) -> None:
+        # No super(): Textual runs each class's _on_paste itself (see AddInput).
+        if paths := pdfs.dropped_paths(event.text or ""):
+            event.prevent_default()
+            event.stop()
+            self.app.drop_pdfs(paths)
 PDF_STYLE = "#7dcfff"  # the list's mark for an entry with a PDF
 
 
@@ -90,12 +102,13 @@ class BiblioApp(App):
         self._touched: list[str] = []  # key each undoable change was about (cursor after u)
         self._untouched: list[str] = []  # the same for redo
         self.pdf_review: pdfs.Review | None = None  # the last scan of the PDF folder
+        self._pdf_folder = ""  # where the last PDF moved in went (the move dialog's default)
 
     # ------------------------------------------------------------ layout
     def compose(self) -> ComposeResult:
         with Horizontal(id="top"):
             yield Static(NAME, id="brand")
-            yield Input(placeholder="search… (a: t: y: j: k:  'exact  ^key  @key)", id="search")
+            yield SearchInput(placeholder="search… (a: t: y: j: k:  'exact  ^key  @key)", id="search")
             yield Static(id="count")
         with Horizontal(id="body"):
             yield OptionList(id="results")
@@ -263,7 +276,7 @@ class BiblioApp(App):
         if not root.is_dir():
             self.notify(f"PDF folder not found: {settings.tilde(root)}", severity="warning")
             return
-        self.push_screen(PdfScreen(self.pdf_review), lambda key: self._jump(key) if key else None)
+        self._open_pdf_screen()
 
     def open_pdf(self, path: Path) -> None:
         system.open_url(str(path))
@@ -271,12 +284,81 @@ class BiblioApp(App):
             self.notify("opening it: the cloud copy downloads first", timeout=3)
 
     def link_item(self, item: pdfs.Item, entry: Entry) -> bool:
-        """Link a PDF of the review list to `entry`. True when done (now)."""
+        """Link a PDF of the review list to `entry`. True when done now; False when a file
+        from outside the folder waits on the move dialog (linked after it)."""
+        if item.outside:
+            self._move_in(item, entry)
+            return False
         self.lib.link_pdf(entry.key, item.rel, entry.source)
         item.done = True
         self._refresh(self.current.key if self.current else None)
         self.notify(f"linked {entry.key} ← {item.name}", timeout=2, markup=False)
         return True
+
+    def _move_in(self, item: pdfs.Item, entry: Entry) -> None:
+        """Move a PDF from outside into the folder (the dialog: folder, name), then link it."""
+        root = self.config.pdf_dir
+
+        def moved(answer: tuple[str, str] | None) -> None:
+            if answer is None:
+                return
+            folder, name = answer
+            try:
+                rel = pdfs.move_into(item.path, root, folder, name)
+            except (OSError, ValueError) as err:
+                self.notify(f"not moved: {err}", severity="error")
+                return
+            self._pdf_folder = folder
+            item.rel, item.path, item.outside = rel, root / rel, False
+            self.link_item(item, entry)
+        self.push_screen(MoveScreen(item.path, root, self._pdf_folder,
+                                    pdfs.target_name(entry, self.config.pdf_name), entry.key), moved)
+
+    def drop_pdfs(self, paths: list[Path]) -> None:
+        """PDF files dropped on the window (or in the add box): found or added, and linked."""
+        root = self.config.pdf_dir
+        if root is None or not root.is_dir():
+            self.notify("choose a PDF folder in the settings (,) first: linked PDFs live there",
+                        severity="warning", timeout=4)
+            return
+        n = len(paths)
+        self.notify(f"reading {n} PDF{'s' if n != 1 else ''}…", timeout=2)
+        self._read_dropped(paths)
+
+    @work(thread=True, exclusive=True, group="drop")
+    def _read_dropped(self, paths: list[Path]) -> None:
+        items = pdfs.items_for(paths, self.lib, self.config.pdf_dir)
+        self.call_from_thread(self._dropped, items, len(paths))
+
+    def _dropped(self, items: list[pdfs.Item], n: int) -> None:
+        if not items:
+            self.notify("already linked" if n == 1 else "all already linked", timeout=2)
+            return
+        if len(items) == 1:
+            item = items[0]
+            s = item.suggestion
+            if s and s.reason == "its DOI":  # the PDF's DOI is in the library
+                self.link_item(item, s.entry)
+                return
+            if item.doi and s is None:  # a DOI the library doesn't have: fetch it
+                self.notify(f"fetching {item.doi}…", timeout=2)
+                self._fetch(item.doi, item)
+                return
+        self._open_pdf_screen(items)
+
+    def _open_pdf_screen(self, queued: list[pdfs.Item] | None = None) -> None:
+        screen = next((s for s in self.screen_stack if isinstance(s, PdfScreen)), None)
+        if screen is not None:  # dropped on the open list: add them to it
+            screen.queued = (queued or []) + screen.queued
+            screen._fill()
+            return
+        self.push_screen(PdfScreen(self.pdf_review, queued), lambda key: self._jump(key) if key else None)
+
+    def on_paste(self, event: events.Paste) -> None:
+        """PDF files dropped while the list (not a text box) has the focus."""
+        if self.screen is self.screen_stack[0] and (paths := pdfs.dropped_paths(event.text or "")):
+            event.stop()
+            self.drop_pdfs(paths)
 
     def link_many(self, pairs: list[tuple[pdfs.Item, Entry]]) -> None:
         self.lib.link_pdfs([(entry, item.rel) for item, entry in pairs])
@@ -294,7 +376,7 @@ class BiblioApp(App):
 
     def add_for_pdf(self, item: pdfs.Item) -> None:
         """a in the PDF list: add an entry (DOI or BibTeX) and link the PDF to it."""
-        self.push_screen(AddScreen(item.doi or "", f"Add an entry for {item.name}"),
+        self.push_screen(AddScreen(item.doi or "", f"Add an entry for {item.name}", allow_pdfs=False),
                          lambda value: self._add_from(value, item))
 
     def _unlink(self, e: Entry) -> None:
@@ -414,6 +496,9 @@ class BiblioApp(App):
             return
         if value.startswith(PASTED):
             self._propose_pasted(value[len(PASTED):], pdf=pdf)
+            return
+        if value.startswith(PDFS):
+            self.drop_pdfs([Path(p) for p in value[len(PDFS):].splitlines() if p])
             return
         if value == "\0clipboard":
             text = system.paste()

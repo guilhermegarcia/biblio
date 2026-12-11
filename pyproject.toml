@@ -23,6 +23,7 @@ classifiers = [
     "Topic :: Utilities",
 ]
 dependencies = [
+    "pypdf>=7.3.1",
     "rapidfuzz>=3.14.7",
     "textual>=8.2.8",
 ]
