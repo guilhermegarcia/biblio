@@ -211,6 +211,8 @@ class Library:
     _digest: str = ""
     distinct: set[frozenset[str]] = field(default_factory=set)  # from the sidecar file
     accepted: set[tuple[str, str]] = field(default_factory=set)  # (key, check) the user said are fine
+    pdfs: dict[str, str] = field(default_factory=dict)  # key → its PDF, relative to the PDF folder
+    ignored_pdfs: set[str] = field(default_factory=set)  # PDFs (or folders, ending in /) never to link
     _undo: list[str] = field(default_factory=list)
     _redo: list[str] = field(default_factory=list)
 
@@ -228,7 +230,7 @@ class Library:
         return self.path.with_name(self.path.name + ".biblio")
 
     def _load_sidecar(self) -> None:
-        self.distinct, self.accepted = set(), set()
+        self.distinct, self.accepted, self.pdfs, self.ignored_pdfs = set(), set(), {}, set()
         if not self.sidecar.exists():
             return
         data = tomllib.loads(self.sidecar.read_text(encoding="utf-8"))
@@ -239,21 +241,30 @@ class Library:
         for item in data.get("accepted", []):
             if "check" in item:
                 self.accepted.add((item.get("key", ""), item["check"]))
+        self.pdfs = {k: v for k, v in data.get("pdfs", {}).items() if isinstance(v, str) and v}
+        self.ignored_pdfs = {p for p in data.get("ignored-pdfs", {}).get("paths", []) if isinstance(p, str) and p}
 
     def _save_sidecar(self) -> None:
-        if not self.distinct and not self.accepted:
+        if not (self.distinct or self.accepted or self.pdfs or self.ignored_pdfs):
             self.sidecar.unlink(missing_ok=True)
             return
         lines = [
             "# Biblio's notes about " + self.path.name + " (https://github.com/guilhermegarcia/biblio).",
             "# [[distinct]]: entries that look alike but are intentionally separate.",
             "# [[accepted]]: a warning the user checked and accepted (one check on one entry).",
+            "# [pdfs]: entry key = its PDF, relative to pdf_dir in Biblio's config.toml.",
+            "# [ignored-pdfs]: PDFs (and folders, ending in /) not to offer for linking.",
             "",
         ]
         for pair in sorted(sorted(p) for p in self.distinct):
             lines += ["[[distinct]]", f"keys = [{', '.join(repr_toml(k) for k in pair)}]", ""]
         for key, check in sorted(self.accepted):
             lines += ["[[accepted]]", f"key = {repr_toml(key)}", f"check = {repr_toml(check)}", ""]
+        if self.pdfs:  # tables after the arrays of tables: TOML reads them in any order
+            lines += ["[pdfs]"] + [f"{repr_toml(k)} = {repr_toml(v)}" for k, v in sorted(self.pdfs.items())] + [""]
+        if self.ignored_pdfs:
+            lines += ["[ignored-pdfs]", "paths = ["] + [f"  {repr_toml(p)}," for p in sorted(self.ignored_pdfs)]
+            lines += ["]", ""]
         self.sidecar.write_text("\n".join(lines), encoding="utf-8")
 
     def mark_distinct(self, a: str, b: str) -> None:
@@ -272,6 +283,27 @@ class Library:
 
     def unaccept(self, key: str, check: str) -> None:
         self.accepted.discard((key, check))
+        self._save_sidecar()
+
+    def link_pdfs(self, links: dict[str, str]) -> None:
+        """Link entries to PDFs (key → path relative to the PDF folder), one write for all."""
+        self.pdfs.update(links)
+        self._save_sidecar()
+
+    def link_pdf(self, key: str, rel: str) -> None:
+        self.link_pdfs({key: rel})
+
+    def unlink_pdf(self, key: str) -> None:
+        if self.pdfs.pop(key, None) is not None:
+            self._save_sidecar()
+
+    def ignore_pdf(self, rel: str) -> None:
+        """Never offer this PDF (or folder, ending in /) for linking."""
+        self.ignored_pdfs.add(rel)
+        self._save_sidecar()
+
+    def unignore_pdf(self, rel: str) -> None:
+        self.ignored_pdfs.discard(rel)
         self._save_sidecar()
 
     def reload(self) -> None:
@@ -354,6 +386,8 @@ class Library:
         blocks = list(self.blocks)
         blocks[i] = new
         self._apply(render(blocks))
+        if new.key != key and key in self.pdfs and new.key not in self.pdfs:
+            self.link_pdf(new.key, self.pdfs.pop(key))  # the PDF follows a new key
         return self.find(new.key)
 
     def delete(self, key: str) -> None:

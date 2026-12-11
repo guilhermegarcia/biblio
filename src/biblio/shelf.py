@@ -96,6 +96,49 @@ class Shelf:
             if frozenset((a, b)) in lib.distinct:
                 lib.unmark_distinct(a, b)
 
+    # ------------------------------------------------------------ PDFs (in the sidecars)
+    def pdf_of(self, entry: Entry) -> str | None:
+        """The entry's PDF (relative to the PDF folder), from its own file's sidecar."""
+        lib = self.library(entry.source) or self.main
+        return lib.pdfs.get(entry.key)
+
+    def link_pdf(self, key: str, rel: str, source: str | os.PathLike | None = None) -> None:
+        self._owner(key, source).link_pdf(key, rel)
+
+    def link_pdfs(self, links: list[tuple[Entry, str]]) -> None:
+        """Several links at once: one sidecar write per file."""
+        by_lib: dict[int, dict[str, str]] = {}
+        for entry, rel in links:
+            lib = self.library(entry.source) or self.main
+            by_lib.setdefault(id(lib), {})[entry.key] = rel
+        for lib in self.libraries:
+            if id(lib) in by_lib:
+                lib.link_pdfs(by_lib[id(lib)])
+
+    def unlink_pdf(self, key: str, source: str | os.PathLike | None = None) -> None:
+        self._owner(key, source).unlink_pdf(key)
+
+    @property
+    def links(self) -> dict[str, tuple[Entry | None, str]]:
+        """Every link, by PDF path: (its entry, or None if no such key any more (an orphan), key)."""
+        out: dict[str, tuple[Entry | None, str]] = {}
+        for lib in self.libraries:
+            entries = {e.key: e for e in lib.entries}
+            for key, rel in lib.pdfs.items():
+                if rel not in out or out[rel][0] is None:
+                    out[rel] = (entries.get(key), key)
+        return out
+
+    @property
+    def ignored_pdfs(self) -> set[str]:
+        return self.main.ignored_pdfs
+
+    def ignore_pdf(self, rel: str) -> None:
+        self.main.ignore_pdf(rel)
+
+    def unignore_pdf(self, rel: str) -> None:
+        self.main.unignore_pdf(rel)
+
     # ------------------------------------------------------------ writing
     def _did(self, lib: Library) -> None:
         self._history.append(lib)

@@ -6,11 +6,13 @@ Query syntax (terms are ANDed, like fzf):
     y:2009            year (y:200 = 2000s)     j:phonology  journal / booktitle
     k:Hayes           key                      'exact       exact substring, no fuzz
     ^Hay              key starts with          @Hayes2009   exactly this key (as cited in Typst)
+    +pdf              has a PDF                -pdf         has none
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from rapidfuzz import fuzz, process
@@ -40,9 +42,10 @@ class Row:
     journal: str
     haystack: str
     lead: str  # first author's surname, folded: matches here rank first
+    pdf: bool = False  # linked to a PDF (+pdf / -pdf)
 
 
-def index(entries: list[Entry]) -> list[Row]:
+def index(entries: list[Entry], has_pdf: Callable[[Entry], bool] | None = None) -> list[Row]:
     rows = []
     for e in entries:
         authors = fold(e.get("author") or e.get("editor") or "")
@@ -52,19 +55,22 @@ def index(entries: list[Entry]) -> list[Row]:
         key = e.key.lower()
         lead = fold(first_author(e).split(" ")[0])
         rows.append(Row(e, key, authors, title, year, journal,
-                        " ".join((key, authors, title, year, journal)), lead))
+                        " ".join((key, authors, title, year, journal)), lead,
+                        bool(has_pdf and has_pdf(e))))
     return rows
 
 
 def parse(query: str) -> list[tuple[str | None, str, str]]:
-    """'a:hayes 'metrical ^Hay' → [(field, mode, text)], mode ∈ fuzzy/exact/prefix/key."""
+    """'a:hayes 'metrical ^Hay' → [(field, mode, text)], mode ∈ fuzzy/exact/prefix/key/has/not."""
     terms = []
     for m in TERM.finditer(query.strip()):
         field_, text = m.group(1), m.group(2).strip('"')
         name = FIELDS.get(field_[:-1].lower()) if field_ else None
         if field_ and name is None:  # "http:" or an unknown prefix: plain text
             text, name = field_ + text, None
-        if text.startswith("@") and len(text) > 1:
+        if not field_ and text.lower() in ("+pdf", "-pdf"):
+            terms.append(("pdf", "has" if text[0] == "+" else "not", ""))
+        elif text.startswith("@") and len(text) > 1:
             terms.append(("key", "key", text[1:]))
         elif text.startswith("^") and len(text) > 1:
             terms.append(("key", "prefix", fold(text[1:])))
@@ -96,7 +102,9 @@ def search(rows: list[Row], query: str, limit: int | None = None) -> list[Entry]
     alive = list(range(len(rows)))
     for name, mode, text in terms:
         keep = []
-        if mode == "key":
+        if mode in ("has", "not"):
+            keep = [i for i in alive if rows[i].pdf == (mode == "has")]
+        elif mode == "key":
             keep = [i for i in alive if rows[i].entry.key == text]
             if not keep:  # @Hayes, no such key: the keys that start with it, as ^Hayes
                 folded = fold(text)

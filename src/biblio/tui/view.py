@@ -8,6 +8,7 @@ from rich.text import Text
 
 from ..bibfile import Entry
 from ..format import ORDER
+from ..pdfs import Located
 from ..text import authors, clean
 
 NAME_STYLE = "#7aa2f7"
@@ -30,7 +31,16 @@ def _value(name: str, raw: str) -> Text:
     return Text(text, style=VALUE_STYLE)
 
 
-def entry_view(e: Entry) -> Group:
+def _pdf(pdf: Located) -> Text:
+    """The linked PDF: its path in the folder, a link when the file is there."""
+    if not pdf.exists:
+        return Text.assemble((pdf.rel, VALUE_STYLE), ("  not found (P)", "#f7768e"))
+    t = Text.assemble((pdf.rel, f"underline {VALUE_STYLE} link {pdf.path.as_uri()}"))
+    t.append("  o opens it" + (" (online only: downloads first)" if pdf.online_only else ""), "dim")
+    return t
+
+
+def entry_view(e: Entry, pdf: Located | None = None) -> Group:
     head = Text()
     head.append(e.key, "bold #e0af68")
     head.append(f"  @{e.type}", "#bb9af7")
@@ -47,4 +57,6 @@ def entry_view(e: Entry) -> Group:
     table.add_column(overflow="fold")
     for name in ranked:
         table.add_row(name, _value(name, fields[name]))
+    if pdf is not None:
+        table.add_row("pdf", _pdf(pdf))
     return Group(head, Text(""), table)

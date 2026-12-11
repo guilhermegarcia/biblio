@@ -151,7 +151,7 @@ QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen, SettingsScreen {
     background: $accent 35%;
 }
 
-#add-file {
+#add-file, #pdf-dir {
     margin: 0 0 1 0;
 }
 

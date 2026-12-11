@@ -319,7 +319,8 @@ KEYS = _table("Keys", (), [
     ("Copy", [("Enter", "the citation (style: ,)"), ("y", "the key"), ("Y", "the whole entry")]),
     ("Change", [("e", "edit in $EDITOR"), ("a", "add (DOI or BibTeX)"),
                 ("dd", "delete (asks first)"), ("u  ^r", "undo / redo")]),
-    ("More", [("!", "library problems (below)"), ("o", "open the DOI / URL"), ("R", "reload from disk"),
+    ("More", [("!", "library problems (below)"), ("o", "open the PDF (else DOI / URL)"),
+              ("O", "open the DOI / URL"), ("R", "reload from disk"),
               (", (comma)", "settings (style, layout…)"), ("?", "this help"),
               ("q  ^q", "quit (asks / at once)")]),
 ])
@@ -331,6 +332,7 @@ SEARCH = _table("Search", (), [("", [
     ("^Hay", "key starts with"),
     ("@Hayes2009", "that key"),
     ("@Hayes", "no such key: as ^Hayes"),
+    ("+pdf  -pdf", "has a PDF / has none"),
 ])])
 CHECK = _table("Problems in the library (!)", (), [("", [
     ("Enter", "edit, then come back"),
@@ -344,6 +346,7 @@ CHECK = _table("Problems in the library (!)", (), [("", [
 MARKS = _table("Marks in the list", (), [("", [
     (Text("●", SEVERITY_STYLE[ERROR]), "error: required field missing"),
     (Text("·", SEVERITY_STYLE[WARNING]), "warning: typo, odd type, duplicate…"),
+    (Text("▪", "#7dcfff"), "has a PDF (o opens it)"),
 ])])
 
 

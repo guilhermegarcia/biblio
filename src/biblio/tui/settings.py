@@ -1,4 +1,5 @@
-"""`,`: settings. The citation style and the .bib files; also the first-run screen."""
+"""`,`: settings. The citation style, the layout, the .bib files and the PDF folder; also the
+first-run screen."""
 
 from __future__ import annotations
 
@@ -20,10 +21,12 @@ from ..config import CITE_STYLES, SPLITS, Config, tilde
 
 
 class PathSuggester(Suggester):
-    """Completes folders and .bib files, keeping what was typed (~ stays ~)."""
+    """Completes folders and files ending in `suffix` (None: folders only), keeping what was
+    typed (~ stays ~)."""
 
-    def __init__(self) -> None:
+    def __init__(self, suffix: str | None = ".bib") -> None:
         super().__init__(use_cache=False, case_sensitive=True)
+        self.suffix = suffix
 
     async def get_suggestion(self, value: str) -> str | None:
         if not value:
@@ -36,7 +39,8 @@ class PathSuggester(Suggester):
             return None
         for p in names:
             hidden = p.name.startswith(".") and not stem.startswith(".")
-            if p.name.startswith(stem) and p.name != stem and not hidden and (p.is_dir() or p.suffix == ".bib"):
+            wanted = p.is_dir() or (self.suffix is not None and p.suffix == self.suffix)
+            if p.name.startswith(stem) and p.name != stem and not hidden and wanted:
                 return value + p.name[len(stem):] + ("/" if p.is_dir() else "")
         return None
 
@@ -95,6 +99,11 @@ class SettingsScreen(ModalScreen[Config | None]):
             yield OptionList(id="files")
             yield PathInput(placeholder="add a .bib file: type a path, Tab completes, Enter adds",
                             suggester=PathSuggester(), id="add-file")
+            yield Static("PDF folder [dim](o opens an entry's PDF, P links new ones; empty: none)[/dim]",
+                         classes="settings-label")
+            yield PathInput(tilde(self.config.pdf_dir) if self.config.pdf_dir else "",
+                            placeholder="a folder of PDFs: Tab completes", suggester=PathSuggester(None),
+                            id="pdf-dir")
             yield Static("[b]Tab[/b] next · in the list: [b]d[/b] remove, [b]K[/b] [b]J[/b] move up / down\n"
                          "[b]S[/b] save and close (in the path box: [b]Ctrl-s[/b]) · [b]Esc[/b] "
                          + ("quit" if self.first_run else "cancel without saving"), classes="dialog-keys")
@@ -121,6 +130,10 @@ class SettingsScreen(ModalScreen[Config | None]):
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
+        if event.input.id == "pdf-dir":
+            if self._pdf_dir() is not False:
+                self.notify("S (or Ctrl-s) saves", timeout=1.5)
+            return
         value = event.value.strip()
         if not value:
             return  # nothing to add (S saves)
@@ -162,10 +175,24 @@ class SettingsScreen(ModalScreen[Config | None]):
             return
         event.stop()
 
+    def _pdf_dir(self) -> Path | None | bool:
+        """The PDF folder typed (None: none), or False (with a warning) if it isn't a folder."""
+        value = self.query_one("#pdf-dir", Input).value.strip()
+        if not value:
+            return None
+        path = Path(value).expanduser().absolute()  # not resolved: ~/Dropbox stays ~/Dropbox
+        if not path.is_dir():
+            self.notify(f"PDF folder: no such folder: {value}", severity="warning")
+            return False
+        return path
+
     def action_save(self) -> None:
         pending = self.query_one("#add-file", Input).value.strip()
         if pending:
             self.notify("press Enter to add the path first (or clear it)", severity="warning")
+            return
+        pdf_dir = self._pdf_dir()
+        if pdf_dir is False:
             return
         if not self.files:
             self.notify("add at least one .bib file", severity="warning")
@@ -177,7 +204,8 @@ class SettingsScreen(ModalScreen[Config | None]):
                 f.write_text("", encoding="utf-8")
         chosen = self.query_one("#split", RadioSet).pressed_index
         split = list(SPLITS)[chosen] if chosen >= 0 else self.config.split
-        self.dismiss(replace(self.config, files=tuple(self.files), cite=cite, split=split))  # keeps the theme
+        self.dismiss(replace(self.config, files=tuple(self.files), cite=cite, split=split,
+                             pdf_dir=pdf_dir))  # keeps the theme and pdf_name
 
     def action_cancel(self) -> None:
         self.dismiss(None)

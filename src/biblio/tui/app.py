@@ -18,7 +18,7 @@ from textual.timer import Timer
 from textual.widgets import Footer, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
-from .. import NAME, config as settings, doi, system
+from .. import NAME, config as settings, doi, pdfs, system
 from ..bibfile import SPECIAL, DuplicateKey, Entry, ExternalChange, Library, parse, parse_entry
 from ..config import Config
 from ..shelf import Shelf
@@ -36,6 +36,7 @@ CHORD_TIMEOUT = 0.8  # seconds allowed between the two keys of gg / dd
 THEME = "tokyo-night"  # Textual's built-in port of tokyonight (the user's nvim theme)
 SHOWN = 400  # matches listed at most (the count says how many there are)
 TYPING_ACTIONS = {"focus_search", "leave_search", "menu", "hard_quit"}
+PDF_STYLE = "#7dcfff"  # the list's mark for an entry with a PDF
 
 
 class BiblioApp(App):
@@ -63,6 +64,7 @@ class BiblioApp(App):
         Binding("ctrl+r", "redo", "Redo", show=False),
         Binding("exclamation_mark", "issues", "Check", key_display="!", show=False),
         Binding("o", "open", "Open", show=False),
+        Binding("O", "open_web", "Open the DOI / URL", show=False),
         Binding("R", "reload", "Reload", show=False),
         Binding("comma", "settings", "Settings", key_display=",", show=False),
         Binding("ctrl+p", "menu", "Menu", key_display="^p"),
@@ -78,7 +80,7 @@ class BiblioApp(App):
         self.config = config or Config()
         self.files_from_config = files_from_config  # False: -f or $BIBLIO_FILE chose them
         self.initial_query = query
-        self.rows = index(self.lib.entries)
+        self.rows = index(self.lib.entries, self._has_pdf)
         self.hits: list[Entry] = []
         self.current: Entry | None = None
         self._debounce: Timer | None = None
@@ -166,6 +168,7 @@ class BiblioApp(App):
             t.append("· ", style=SEVERITY_STYLE["warning"])
         else:
             t.append("  ")
+        t.append("▪ " if self._has_pdf(e) else "  ", style=PDF_STYLE)
         t.append(f"{e.key:<24.24}", style="bold #e0af68")
         t.append(f" {(e.get('year') or '').strip('{}'):>4.4} ", style="#9ece6a")
         t.append(f"{first_author(e):<20.20} ", style="#7aa2f7")
@@ -193,7 +196,7 @@ class BiblioApp(App):
             preview.update("[dim]no match[/dim]")
             issues_box.update("")
             return
-        preview.update(entry_view(e))
+        preview.update(entry_view(e, self._pdf(e)))
         issues = check_entry(e, self.lib.accepted)
         t = Text()
         for i in issues:
@@ -209,8 +212,16 @@ class BiblioApp(App):
 
     def _refresh(self, keep: str | None = None) -> None:
         """After a write: re-index, rerun the search, keep the cursor on `keep`."""
-        self.rows = index(self.lib.entries)
+        self.rows = index(self.lib.entries, self._has_pdf)
         self.run_search(self.query_one("#search", Input).value, keep=keep)
+
+    # ------------------------------------------------------------ PDFs
+    def _has_pdf(self, e: Entry) -> bool:
+        return self.config.pdf_dir is not None and self.lib.pdf_of(e) is not None
+
+    def _pdf(self, e: Entry) -> pdfs.Located | None:
+        """The entry's linked PDF (None without a PDF folder or a link)."""
+        return pdfs.locate(self.config.pdf_dir, self.lib.pdf_of(e))
 
     # ------------------------------------------------------------ writing
     def _change(self, action, *args, about: str, keep: str | None = None, done: str = "") -> None:
@@ -444,6 +455,23 @@ class BiblioApp(App):
         self.query_one("#results").focus()
 
     def action_open(self) -> None:
+        """o: the entry's PDF; without one, its DOI or URL."""
+        e = self.current
+        if not e:
+            return
+        pdf = self._pdf(e)
+        if pdf is None:
+            self.action_open_web()
+        elif not pdf.exists:
+            self.notify(f"PDF not found: {pdf.rel} (P to fix the link; O opens the DOI / URL)",
+                        severity="warning", markup=False)
+        else:
+            system.open_url(str(pdf.path))
+            if pdf.online_only:
+                self.notify("opening it: the cloud copy downloads first", timeout=3)
+
+    def action_open_web(self) -> None:
+        """O: the entry's DOI or URL, even when it has a PDF."""
         e = self.current
         if not e:
             return
@@ -556,6 +584,8 @@ class BiblioApp(App):
             return
         self._apply_split()
         if new.files == old.files:
+            if new.pdf_dir != old.pdf_dir:
+                self._refresh(self.current.key if self.current else None)
             self.notify(f"saved {settings.tilde(settings.config_path())}", timeout=2)
             return
         if not self.files_from_config:
@@ -593,7 +623,7 @@ class BiblioApp(App):
     def check_action(self, action: str, parameters: tuple) -> bool | None:
         if self.screen is not self.screen_stack[0]:
             return action == "hard_quit"  # a dialog is up: only its own keys
-        if action in {"edit", "delete", "cite", "open"} and self.current is None:
+        if action in {"edit", "delete", "cite", "open", "open_web"} and self.current is None:
             return False
         if isinstance(self.focused, Input) and action not in TYPING_ACTIONS:
             return False
