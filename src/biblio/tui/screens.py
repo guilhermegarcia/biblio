@@ -335,7 +335,7 @@ KEYS = _table("Keys", (), [
     ("Change", [("e", "edit in $EDITOR"), ("a", "add (DOI or BibTeX)"),
                 ("dd", "delete (asks first)"), ("u  ^r", "undo / redo")]),
     ("More", [("!", "library problems (below)"), ("o", "open the PDF (else DOI / URL)"),
-              ("O", "open the DOI / URL"), ("R", "reload from disk"),
+              ("O", "open the DOI / URL"), ("P", "PDFs to link (below)"), ("R", "reload from disk"),
               (", (comma)", "settings (style, layout…)"), ("?", "this help"),
               ("q  ^q", "quit (asks / at once)")]),
 ])
@@ -358,6 +358,17 @@ CHECK = _table("Problems in the library (!)", (), [("", [
     ("x", "accept a warning (again: undo)"),
     ("A", "show accepted ones"),
 ])])
+PDF_KEYS = _table("PDFs to link (P)", (), [("", [
+    ("y  Enter", "link to the suggestion"),
+    ("/", "link to another entry"),
+    ("a", "add a new entry, link it"),
+    ("o  r", "open the PDF · read its DOI"),
+    ("x  X", "ignore it · its whole folder"),
+    ("L", "link every sure match"),
+    ("f  A", "filter · show ignored"),
+    ("g", "go to the entry"),
+    ("drop files", "on the window: found or added"),
+])])
 MARKS = _table("Marks in the list", (), [("", [
     (Text("●", SEVERITY_STYLE[ERROR]), "error: required field missing"),
     (Text("·", SEVERITY_STYLE[WARNING]), "warning: typo, odd type, duplicate…"),
@@ -371,7 +382,7 @@ def help_view(wide: bool) -> Group:
         f"[dim]by {AUTHOR} • {WEBSITE}[/dim]\n")
     foot = Text("\nEvery change is written at once; only that entry's lines change. If a file changed\n"
                 "on disk (Neovim, git), Biblio refuses to write and offers a reload.", "dim")
-    right = Group(SEARCH, CHECK, MARKS)
+    right = Group(SEARCH, CHECK, PDF_KEYS, MARKS)
     if wide:
         grid = Table.grid(padding=(0, 2))
         grid.add_row(KEYS, right)

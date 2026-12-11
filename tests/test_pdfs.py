@@ -632,3 +632,12 @@ def test_r_reads_the_doi(bibpath, tmp_path, monkeypatch):
             await pilot.pause()
     run(go())
     assert Library.open(bibpath).pdfs == {"Hayes2009": "scan.pdf"}
+
+
+def test_json_gives_the_pdf(bibpath, pdf_dir):
+    from biblio.cli import as_dict
+    shelf = Shelf.open([bibpath])
+    shelf.link_pdf("Hayes2009", HAYES)
+    e = shelf.find("Hayes2009")
+    assert as_dict(e, shelf, pdf_dir)["pdf"] == str(pdf_dir / HAYES)
+    assert as_dict(e, shelf, None)["pdf"] == "" and as_dict(shelf.find("Berm2001"), shelf, pdf_dir)["pdf"] == ""

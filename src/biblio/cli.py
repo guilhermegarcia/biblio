@@ -93,7 +93,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.json or args.plain:
         hits = search(index(lib.entries), query, limit=args.limit)
         if args.json:
-            json.dump([as_dict(e) for e in hits], sys.stdout, ensure_ascii=False)
+            json.dump([as_dict(e, lib, cfg.pdf_dir) for e in hits], sys.stdout, ensure_ascii=False)
             sys.stdout.write("\n")
         else:
             for e in hits:
@@ -118,11 +118,13 @@ def run_settings(cfg: config.Config, first_run: bool) -> config.Config:
     return chosen
 
 
-def as_dict(e) -> dict:
+def as_dict(e, lib: Shelf | None = None, pdf_dir: Path | None = None) -> dict:
+    rel = lib.pdf_of(e) if lib is not None and pdf_dir is not None else None
     return {"key": e.key, "type": e.type, "year": (e.get("year") or "").strip("{}"),
             "author": first_author(e), "title": clean(e.get("title") or ""),
             "journal": clean(e.get("journal") or e.get("booktitle") or ""),
-            "doi": e.get("doi") or "", "file": str(e.source or ""), "line": e.line}
+            "doi": e.get("doi") or "", "file": str(e.source or ""), "line": e.line,
+            "pdf": str(pdf_dir / rel) if rel else ""}
 
 
 def print_check(lib: Shelf, show_info: bool = False) -> int:

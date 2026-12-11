@@ -53,6 +53,35 @@ User-facing docs: README.md. This file records decisions and pitfalls.
   hand (json.dumps strings are valid TOML), paths with `~`. The screen binds its own
   Tab: the app's `check_action` refuses app actions (`app.focus_next`) under a dialog.
 
+- **PDFs (user's call, 2026-12-11):** `pdfs.py` (core) + `tui/pdfscreen.py` (`P`, `EntryPicker`,
+  `MoveScreen`). Public and off by default: nothing happens without `pdf_dir` in the config
+  (the user's is `~/Dropbox/Academia/Books`, ~1,440 PDFs, nearly all Dropbox online-only).
+  - **Links live in the sidecar**, not the entry (user chose this over a `file` field): `[pdfs]`
+    key = path relative to `pdf_dir`; `[ignored-pdfs] paths` (a trailing `/` = a folder) in the
+    main file's sidecar. The `.bib` never changes. `Library.replace` moves a link to a new key;
+    delete keeps it (undo restores it); links don't go through undo. An *orphan* (a key that no
+    longer exists) makes its PDF show up in `P` again; linking it there drops the orphan.
+  - **`o`** = the PDF, else DOI/URL; **`O`** = DOI/URL always. List mark `▪`; `+pdf`/`-pdf` search.
+  - **Names only**: scanning and matching never read a file. `online_only` = macOS
+    `st_flags & SF_DATALESS` (Dropbox, iCloud…); reading one downloads it, so `r` asks first.
+    DOIs are read (pypdf, metadata then the first 2 pages) only from dropped files and on `r`.
+  - **Matching** (`Matcher`): the user's convention `Surname [and X | et al.] (Year) - Title (note).pdf`
+    and Zotero's `A - Year - T`, `A_Year_T`, `A - T`, key-named. Titles are compared strictly
+    (`_title_score`): equal, or one a prefix of the other (a missing subtitle) = 95; otherwise
+    `max(ratio, token_sort_ratio)`; never `token_set_ratio` (a few shared words scored 100:
+    *The Phonological Mind* matched a paper). Numbers in both titles must agree (vol. 2 ≠ 3).
+    Sure = first author + year + title ≥ 85 (or no year + title ≥ 92, or DOI, or key); maybe =
+    same year + title ≥ 60, or year off ≤ 30 + title ≥ 85, or title-only ≥ 95 (≥ 4 words).
+    `_one_pdf_per_entry` keeps sure ones unambiguous for `L`. On the user's folder: 173 sure, 114 maybe.
+  - **Drops**: a terminal pastes dropped files' paths. `SearchInput`, `AddInput` and
+    `App.on_paste` (the list) catch them via `pdfs.dropped_paths` (shlex, file:// too).
+    Pilot: post `events.Paste` to the *app* (as the driver does); posted to a widget it
+    doesn't bubble back as a real paste would. A file outside `pdf_dir` is moved in when linked
+    (`MoveScreen`: folder relative to `pdf_dir`, name from `pdf_name`, default
+    `{authors} ({year}) - {title}`, i.e. the user's convention; `and` for two authors, as in their folder).
+  - Start: `_scan_pdfs` (worker thread) notifies "N new PDFs · P to review". `review()` copies
+    the shelf's dicts (it runs while the app writes). `biblio --pdfs` prints the same list.
+
 ## Architecture
 
 - `bibfile.py`: own parser, not bibtexparser (spans needed). `parse()` → blocks
@@ -63,6 +92,7 @@ User-facing docs: README.md. This file records decisions and pitfalls.
 - `checks.py`: `check_entry`, `check_library` (+ duplicate keys, same DOI, same
   year + title ratio ≥ 95 between sorted neighbours, stray text on line 1).
 - `search.py`: `index()` once per load/write (~80 ms for 6k), `search()` 1–6 ms.
+- `pdfs.py`: see *PDFs* above. Dependencies: rapidfuzz, textual, pypdf (pure Python).
 - `doi.py`: `https://doi.org/<doi>` with `Accept: application/x-bibtex`; `format.prepare`
   drops `month`, `issn`, a `url` that is only the DOI, abstract and similar crossref noise.
 - `tui/view.py` (user's call, 2026-12-07): the right panel is never the raw BibTeX. It is a
