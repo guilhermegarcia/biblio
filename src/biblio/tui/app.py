@@ -103,6 +103,8 @@ class BiblioApp(App):
         self._untouched: list[str] = []  # the same for redo
         self.pdf_review: pdfs.Review | None = None  # the last scan of the PDF folder
         self._pdf_folder = ""  # where the last PDF moved in went (the move dialog's default)
+        self._seen: set[str] | None = None  # PDFs seen in the folder by the last session
+        self._seen_loaded = False  # read once, at the session's first scan
 
     # ------------------------------------------------------------ layout
     def compose(self) -> ComposeResult:
@@ -246,11 +248,19 @@ class BiblioApp(App):
         root = self.config.pdf_dir
         if root is None or not root.is_dir():
             return
+        seen_file = pdfs.seen_file(settings.state_dir(), root)
+        if not self._seen_loaded:  # what the last session saw: the rest is fresh
+            self._seen, self._seen_loaded = pdfs.load_seen(seen_file), True
         try:
-            found = pdfs.review(self.lib, root)
+            files = pdfs.scan(root)
+            found = pdfs.review(self.lib, root, files, seen=self._seen)
         except OSError as err:
             self.call_from_thread(self.notify, f"can't scan the PDF folder: {err}", severity="warning")
             return
+        try:
+            pdfs.save_seen(seen_file, (f.rel for f in files))
+        except OSError:
+            pass  # only the "new since last time" count suffers
         self.call_from_thread(self._pdfs_scanned, found, notice)
 
     def _pdfs_scanned(self, found: pdfs.Review, notice: bool) -> None:
@@ -258,14 +268,24 @@ class BiblioApp(App):
         screen = next((s for s in self.screen_stack if isinstance(s, PdfScreen)), None)
         if screen is not None:
             screen.scanned(found)
-        if not notice or not (found.new or found.broken):
-            return
-        parts = [f"{found.new} new PDF{'s' if found.new != 1 else ''}"]
-        if sure := found.count(pdfs.CONFIDENT):
-            parts[0] += f" ({sure} with a sure match)"
+        if notice:
+            self._pdf_notice(found)
+
+    def _pdf_notice(self, found: pdfs.Review) -> None:
+        """At start: PDFs added since the last session (first time ever: all unlinked ones),
+        and links to a missing PDF. Nothing to say: no notice."""
+        plural = lambda n, word: f"{n} {word}{'s' if n != 1 else ''}"  # noqa: E731
+        parts = []
+        if self._seen is None:
+            if found.new:
+                parts.append(f"{plural(found.new, 'PDF')} not linked yet")
+        elif fresh := found.fresh:
+            sure = sum(1 for i in fresh if i.level == pdfs.CONFIDENT)
+            parts.append(f"{plural(len(fresh), 'new PDF')}" + (f" ({sure} with a sure match)" if sure else ""))
         if found.broken:
-            parts.append(f"{found.broken} link{'s' if found.broken != 1 else ''} to a missing PDF")
-        self.notify(" · ".join(parts) + " · P to review", timeout=6)
+            parts.append(f"{plural(found.broken, 'link')} to a missing PDF")
+        if parts:
+            self.notify(" · ".join(parts) + " · P to review", timeout=6)
 
     def action_pdfs(self) -> None:
         """P: the PDFs in the folder that no entry links to yet."""
@@ -757,6 +777,7 @@ class BiblioApp(App):
         if new.files == old.files:
             if new.pdf_dir != old.pdf_dir:
                 self.pdf_review = None
+                self._seen, self._seen_loaded = None, False  # another folder: its own seen list
                 self._refresh(self.current.key if self.current else None)
                 self._scan_pdfs()
             self.notify(f"saved {settings.tilde(settings.config_path())}", timeout=2)

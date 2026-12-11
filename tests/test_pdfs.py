@@ -683,3 +683,42 @@ def test_review_hides_copies_and_y_switches_the_link(bibpath, tmp_path):
             linked = app.lib.pdf_of(app.lib.find("Hayes2009"))
             assert linked == copy.rel
     run(go())
+
+
+# ---------------------------------------------------------------- new since last time
+
+def test_seen_list_round_trip(tmp_path):
+    path = pdfs.seen_file(tmp_path / "state", tmp_path / "Books")
+    assert pdfs.load_seen(path) is None  # never scanned
+    pdfs.save_seen(path, ["b.pdf", "Phonology/é.pdf"])
+    assert pdfs.load_seen(path) == {"b.pdf", "Phonology/é.pdf"}
+    assert pdfs.seen_file(tmp_path / "state", tmp_path / "Other") != path  # one list per folder
+
+
+def test_fresh_pdfs_come_first(more, tmp_path):
+    root = tmp_path / "pdfs"
+    for rel in [HAYES, KASPAROV, "Chess/New (2026) - Opening.pdf"]:
+        touch(root, rel)
+    found = pdfs.review(more, root, seen={HAYES, KASPAROV})
+    assert found.items[0].rel == "Chess/New (2026) - Opening.pdf" and found.items[0].fresh
+    assert [i.rel for i in found.fresh] == ["Chess/New (2026) - Opening.pdf"]
+    assert not any(i.fresh for i in pdfs.review(more, root).items)  # nothing known: nothing fresh
+
+
+def test_start_notice_counts_only_pdfs_added_since_last_time(bibpath, tmp_path):
+    root = review_folder(tmp_path)
+
+    async def start() -> list[str]:
+        said = []
+        app = BiblioApp(Library.open(bibpath), config=Config(pdf_dir=root))
+        app.notify = lambda message, **kw: said.append(str(message))
+        async with app.run_test(size=(120, 30)) as pilot:
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+        return said
+
+    assert asyncio.run(start()) == ["5 PDFs not linked yet · P to review"]  # the first time ever
+    assert asyncio.run(start()) == []  # nothing added since: quiet
+    touch(root, "Phonology/Bermúdez-Otero (2001) - Underlyingly Nonmoraic Coda Consonants.pdf")
+    assert asyncio.run(start()) == ["1 new PDF (1 with a sure match) · P to review"]
+    assert asyncio.run(start()) == []  # said once; it stays in P until linked or ignored

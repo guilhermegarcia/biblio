@@ -60,6 +60,14 @@ def config_path() -> Path:
     return base / "biblio" / "config.toml"
 
 
+def state_dir() -> Path:
+    """What Biblio remembers on this machine only (e.g. the PDFs it has already seen):
+    $XDG_STATE_HOME/biblio, ~/.local/state/biblio; on Windows %LOCALAPPDATA%\\biblio."""
+    if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
+        return Path(os.environ["LOCALAPPDATA"]) / "biblio"
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "biblio"
+
+
 def load(path: Path | None = None) -> Config:
     """The settings in `path` (default: config_path()); defaults if there is no such file."""
     path = path or config_path()

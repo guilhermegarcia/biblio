@@ -41,6 +41,12 @@ SAMPLE = """\
 """
 
 
+@pytest.fixture(autouse=True)
+def _state_in_tmp(tmp_path, monkeypatch):
+    """Biblio's machine-local state (PDFs seen) goes to the test's temp folder."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+
+
 @pytest.fixture
 def bibpath(tmp_path: Path) -> Path:
     p = tmp_path / "refs.bib"

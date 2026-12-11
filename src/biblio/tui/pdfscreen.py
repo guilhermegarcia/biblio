@@ -130,11 +130,13 @@ class PdfScreen(ModalScreen[str]):
         self.shown = [*rules, *(i for i in items if self._visible(i))]
         new = [i for i in items if i.kind == "new" and not i.copy]
         copies = sum(1 for i in items if i.copy)
+        fresh = sum(1 for i in new if i.fresh)
         counts = {lv: sum(1 for i in new if i.level == lv) for lv in LABEL}
         gone = sum(1 for i in items if i.kind == "broken")
         r = self.review
         root = self.app.config.pdf_dir
-        head = (f"[b]PDFs to link[/b] · [#9ece6a]{counts[pdfs.CONFIDENT]} sure[/] · "
+        head = (f"[b]PDFs to link[/b] · " + (f"[b #7dcfff]{fresh} new since last time[/] · " if fresh else "")
+                + f"[#9ece6a]{counts[pdfs.CONFIDENT]} sure[/] · "
                 f"[#e0af68]{counts[pdfs.MAYBE]} maybe[/] · {counts[None]} no match"
                 + (f" · [#f7768e]{gone} gone[/]" if gone else "")
                 + (f" · [dim]{copies} copies of linked works (f)[/dim]" if copies else ""))
@@ -180,6 +182,8 @@ class PdfScreen(ModalScreen[str]):
             return Option(t)
         label, style = LABEL[x.level]
         t.append(label + " ", style)
+        if x.fresh:
+            t.append("new ", "bold #7dcfff")
         t.append(x.folder, "dim")
         t.append(x.name)
         if s:

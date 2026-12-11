@@ -89,8 +89,15 @@ User-facing docs: README.md. This file records decisions and pitfalls.
     doesn't bubble back as a real paste would. A file outside `pdf_dir` is moved in when linked
     (`MoveScreen`: folder relative to `pdf_dir`, name from `pdf_name`, default
     `{authors} ({year}) - {title}`, i.e. the user's convention; `and` for two authors, as in their folder).
-  - Start: `_scan_pdfs` (worker thread) notifies "N new PDFs · P to review". `review()` copies
-    the shelf's dicts (it runs while the app writes). `biblio --pdfs` prints the same list.
+  - Start: `_scan_pdfs` (worker thread). **The notice counts only PDFs added since the last
+    session** (user's call, 2026-12-11: "it doesn't make sense to keep seeing things I've already
+    okayed"): every scan writes the folder's PDF list to `config.state_dir()`
+    (`~/.local/state/biblio/pdfs-seen-<hash of pdf_dir>.txt`, machine-local, not the sidecar);
+    the session's first scan reads the previous one (`app._seen`). Those are `Item.fresh`: first
+    in `P`, marked *new*, announced once. No list yet (first run): "N PDFs not linked yet".
+    Broken links are announced every start. Tests: conftest points `XDG_STATE_HOME` at tmp.
+    `review()` copies the shelf's dicts (it runs while the app writes). `biblio --pdfs` prints
+    the same list and writes no state.
 
 ## Architecture
 

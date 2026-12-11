@@ -17,6 +17,7 @@ Matching reads the common ways people name papers:
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
@@ -91,6 +92,27 @@ def scan(root: Path) -> list[PdfFile]:
             path = Path(folder) / name
             out.append(PdfFile(nfc(path.relative_to(root).as_posix()), path, online_only(path)))
     return out
+
+
+def seen_file(state: Path, root: Path) -> Path:
+    """Where the PDFs already seen in `root` are listed (one file per PDF folder)."""
+    tag = hashlib.sha1(str(root.expanduser().absolute()).encode("utf-8")).hexdigest()[:12]
+    return state / f"pdfs-seen-{tag}.txt"
+
+
+def load_seen(path: Path) -> set[str] | None:
+    """The PDFs seen at the last scan; None if never scanned (a first run)."""
+    try:
+        return {line for line in path.read_text(encoding="utf-8").splitlines() if line}
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def save_seen(path: Path, rels: Iterable[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text("".join(f"{r}\n" for r in sorted(rels)), encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def is_ignored(rel: str, ignored: Iterable[str]) -> bool:
@@ -308,6 +330,7 @@ class Item:
     outside: bool = False  # a file from outside the PDF folder (dropped): moved in when linked
     done: bool = False  # a dropped file set aside (x) in this session; links are read from the shelf
     copy: bool = False  # a sure match for an entry that already has a PDF: another copy of it
+    fresh: bool = False  # in the folder since the last session (not in the seen list then)
 
     @property
     def level(self) -> str | None:
@@ -343,6 +366,11 @@ class Review:
         return sum(1 for i in self.items if i.copy)
 
     @property
+    def fresh(self) -> list[Item]:
+        """New PDFs (not copies) added since the last session."""
+        return [i for i in self.items if i.kind == "new" and i.fresh and not i.copy]
+
+    @property
     def broken(self) -> int:
         return self.count(None, "broken")
 
@@ -350,9 +378,10 @@ class Review:
 ORDER = {CONFIDENT: 0, MAYBE: 1, None: 3}
 
 
-def review(shelf, root: Path, files: list[PdfFile] | None = None) -> Review:
+def review(shelf, root: Path, files: list[PdfFile] | None = None, seen: set[str] | None = None) -> Review:
     """The PDFs under `root` that no entry links to and that aren't ignored, each with a
-    suggestion; and the links whose PDF is gone. `shelf`: a Shelf."""
+    suggestion; and the links whose PDF is gone. `shelf`: a Shelf. `seen`: the PDFs seen at
+    the last session (None: none known); the others are `fresh` and listed first."""
     files = scan(root) if files is None else files
     links = {nfc(rel): value for rel, value in shelf.links.items()}
     ignored = set(shelf.ignored_pdfs)  # a copy: this runs in a thread while the app goes on
@@ -375,7 +404,8 @@ def review(shelf, root: Path, files: list[PdfFile] | None = None) -> Review:
                     rules[rule] += 1
             continue
         by_name.setdefault(f.rel.rsplit("/", 1)[-1], []).append(f.rel)
-        item = Item("new", f.rel, f.path, f.online_only, orphan_of=link[1] if link else None)
+        item = Item("new", f.rel, f.path, f.online_only, orphan_of=link[1] if link else None,
+                    fresh=seen is not None and f.rel not in seen)
         item.suggestion = matcher.suggest(f.rel.rsplit("/", 1)[-1])
         items.append(item)
     for rel, (entry, _key) in sorted(links.items()):
@@ -386,7 +416,7 @@ def review(shelf, root: Path, files: list[PdfFile] | None = None) -> Review:
     for item in items:  # Phonology/X.pdf and Favorite readings/X.pdf: one link is enough
         s = item.suggestion
         item.copy = bool(s and s.base == CONFIDENT and (s.entry.source, s.entry.key) in linked_keys)
-    items.sort(key=lambda i: (i.kind != "broken", ORDER[i.level],
+    items.sort(key=lambda i: (i.kind != "broken", not i.fresh, ORDER[i.level],
                               -(i.suggestion.score if i.suggestion else 0), i.rel.lower()))
     return Review(items, len(files), n_linked, n_ignored, rules)
 

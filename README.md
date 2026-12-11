@@ -234,8 +234,10 @@ its header, and shown with `f`. `y` on a copy links that one instead.
 | `g` | go to the entry in the main list |
 | `Esc` | close |
 
-Biblio scans the folder when it starts (names only) and says if there are new PDFs:
-"3 new PDFs · P to review". Links whose PDF is gone (moved or renamed outside Biblio)
+Biblio scans the folder when it starts (names only) and says if PDFs were added since
+the last session: "2 new PDFs (1 with a sure match) · P to review". They come first in `P`,
+marked *new*. Each PDF is announced once; it stays in `P` until you link or ignore it. (The
+list of PDFs already seen is kept on this machine only, in `~/.local/state/biblio/`.) Links whose PDF is gone (moved or renamed outside Biblio)
 come first in the list; when a file of the same name is elsewhere in the folder, `y`
 relinks it.
 
