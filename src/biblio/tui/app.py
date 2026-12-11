@@ -290,7 +290,6 @@ class BiblioApp(App):
             self._move_in(item, entry)
             return False
         self.lib.link_pdf(entry.key, item.rel, entry.source)
-        item.done = True
         self._refresh(self.current.key if self.current else None)
         self.notify(f"linked {entry.key} ← {item.name}", timeout=2, markup=False)
         return True
@@ -362,15 +361,12 @@ class BiblioApp(App):
 
     def link_many(self, pairs: list[tuple[pdfs.Item, Entry]]) -> None:
         self.lib.link_pdfs([(entry, item.rel) for item, entry in pairs])
-        for item, _ in pairs:
-            item.done = True
         self._refresh(self.current.key if self.current else None)
         self.notify(f"linked {len(pairs)} PDFs", timeout=2)
 
     def relink(self, item: pdfs.Item) -> None:
         """A link whose PDF is gone, to the file of the same name found elsewhere."""
         self.lib.link_pdf(item.entry.key, item.found, item.entry.source)
-        item.done = True
         self._refresh(self.current.key if self.current else None)
         self.notify(f"{item.entry.key} → {item.found}", timeout=2, markup=False)
 

@@ -283,7 +283,8 @@ def more(tmp_path) -> Shelf:
     ("de Lacy (2006) - Markedness - Reduction and Preservation in Phonology.pdf", "deLacy2006", "confident"),
     ("Bermúdez-Otero (2001) - Underlyingly Nonmoraic Coda Consonants.pdf", "Berm2001", "confident"),
     ("Zsiga (2013) - The Sounds of Language - An Introduction to Phonetics and Phonology.pdf",
-     "zsiga2013sounds", "maybe"),  # the entry says 2024: another edition?
+     "zsiga2013sounds", "confident"),  # the entry says 2024: the same title, another edition
+    ("Zsiga (2013) - The Sounds of Language.pdf", "zsiga2013sounds", "maybe"),  # year off, title only a prefix
     ("Zsiga - The Sounds of Language - An Introduction to Phonetics and Phonology.pdf",
      "zsiga2013sounds", "confident"),
     ("zsiga2013sounds.pdf", "zsiga2013sounds", "confident"),
@@ -641,3 +642,44 @@ def test_json_gives_the_pdf(bibpath, pdf_dir):
     e = shelf.find("Hayes2009")
     assert as_dict(e, shelf, pdf_dir)["pdf"] == str(pdf_dir / HAYES)
     assert as_dict(e, shelf, None)["pdf"] == "" and as_dict(shelf.find("Berm2001"), shelf, pdf_dir)["pdf"] == ""
+
+
+def test_copies_of_linked_works(more, tmp_path):
+    root = tmp_path / "pdfs"
+    favorite = "Favorite readings/" + HAYES.split("/")[1]
+    for rel in [HAYES, favorite]:
+        touch(root, rel)
+    more.link_pdf("Hayes2009", HAYES)
+    found = pdfs.review(more, root)
+    (item,) = found.items
+    assert item.rel == favorite and item.copy and item.suggestion.entry.key == "Hayes2009"
+    assert (found.new, found.copies, found.count("maybe")) == (0, 1, 0)  # not new work
+
+
+def test_review_hides_copies_and_y_switches_the_link(bibpath, tmp_path):
+    root = review_folder(tmp_path)
+    favorite = "Favorite readings/" + HAYES.split("/")[1]
+    touch(root, favorite)
+
+    async def go():
+        app = BiblioApp(Library.open(bibpath), config=Config(pdf_dir=root))
+        async with app.run_test(size=(140, 40)) as pilot:
+            screen = await open_review(app, pilot)
+            hayes = [i for i in screen.shown if isinstance(i, pdfs.Item) and "Hayes" in i.rel]
+            assert sorted(i.level for i in hayes) == ["confident", "maybe"]  # two copies, none linked
+            screen.query_one("#pdf-list").highlighted = screen.shown.index(
+                next(i for i in hayes if i.level == "confident"))
+            await pilot.press("y")
+            await pilot.pause()
+            assert not any("Hayes" in i.rel for i in screen.shown if isinstance(i, pdfs.Item))  # the twin: a copy
+            while screen.filter != "copies":
+                await pilot.press("f")
+            await pilot.pause()
+            (copy,) = screen.shown
+            assert copy.copy and copy.rel != app.lib.pdf_of(app.lib.find("Hayes2009"))
+            await pilot.press("y")  # this copy instead: the link switches, no question asked
+            await pilot.pause()
+            assert len(screen.shown) == 1 and screen.shown[0].rel != copy.rel  # the other one is the copy now
+            linked = app.lib.pdf_of(app.lib.find("Hayes2009"))
+            assert linked == copy.rel
+    run(go())

@@ -365,7 +365,7 @@ PDF_KEYS = _table("PDFs to link (P)", (), [("", [
     ("o  r", "open the PDF · read its DOI"),
     ("x  X", "ignore it · its whole folder"),
     ("L", "link every sure match"),
-    ("f  A", "filter · show ignored"),
+    ("f  A", "filter (copies too) · ignored"),
     ("g", "go to the entry"),
     ("drop files", "on the window: found or added"),
 ])])

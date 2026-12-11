@@ -26,7 +26,7 @@ from .screens import ConfirmScreen
 from .settings import PathInput, PathSuggester
 
 LABEL = {pdfs.CONFIDENT: ("sure ", "#9ece6a"), pdfs.MAYBE: ("maybe", "#e0af68"), None: ("  –  ", "dim")}
-FILTERS = ["all", "sure", "maybe", "no match", "gone"]
+FILTERS = ["all", "sure", "maybe", "no match", "gone", "copies"]
 LEVEL_OF = {"sure": pdfs.CONFIDENT, "maybe": pdfs.MAYBE, "no match": None}
 
 
@@ -94,6 +94,7 @@ class PdfScreen(ModalScreen[str]):
     def _open_items(self) -> list[pdfs.Item]:
         """The items still to do, given what was linked or ignored since the scan."""
         lib = self.app.lib
+        root = self.app.config.pdf_dir
         linked = {rel for rel, (e, _) in lib.links.items() if e is not None}
         ignored = lib.ignored_pdfs
         out = []
@@ -105,10 +106,16 @@ class PdfScreen(ModalScreen[str]):
                     continue
             elif not item.outside and (item.rel in linked or pdfs.is_ignored(item.rel, ignored)):
                 continue
+            if item.kind == "new" and not item.outside:  # again now: its twin may have been linked
+                s = item.suggestion
+                has = lib.pdf_of(s.entry) if s and s.base == pdfs.CONFIDENT else None
+                item.copy = bool(has and has != item.rel and (root / has).is_file())
             out.append(item)
         return out
 
     def _visible(self, item: pdfs.Item) -> bool:
+        if self.filter == "copies" or item.copy:
+            return self.filter == "copies" and item.copy
         if self.filter == "all":
             return True
         if self.filter == "gone":
@@ -121,14 +128,16 @@ class PdfScreen(ModalScreen[str]):
         items = self._open_items()
         rules = sorted(self.app.lib.ignored_pdfs) if self.show_rules else []
         self.shown = [*rules, *(i for i in items if self._visible(i))]
-        new = [i for i in items if i.kind == "new"]
+        new = [i for i in items if i.kind == "new" and not i.copy]
+        copies = sum(1 for i in items if i.copy)
         counts = {lv: sum(1 for i in new if i.level == lv) for lv in LABEL}
         gone = sum(1 for i in items if i.kind == "broken")
         r = self.review
         root = self.app.config.pdf_dir
         head = (f"[b]PDFs to link[/b] · [#9ece6a]{counts[pdfs.CONFIDENT]} sure[/] · "
                 f"[#e0af68]{counts[pdfs.MAYBE]} maybe[/] · {counts[None]} no match"
-                + (f" · [#f7768e]{gone} gone[/]" if gone else ""))
+                + (f" · [#f7768e]{gone} gone[/]" if gone else "")
+                + (f" · [dim]{copies} copies of linked works (f)[/dim]" if copies else ""))
         if r:
             head += (f"  [dim]{r.total} PDFs in {tilde(root)}: {r.linked} linked, "
                      f"{r.ignored} ignored{' (shown)' if self.show_rules else ''}[/dim]")
@@ -161,11 +170,18 @@ class PdfScreen(ModalScreen[str]):
             t.append(f"found at {x.found}: y links it" if x.found
                      else "no PDF of that name in the folder: x drops the link", "dim")
             return Option(t)
+        s = x.suggestion
+        if x.copy:
+            t.append("copy  ", "dim")
+            t.append(x.folder, "dim")
+            t.append(x.name)
+            t.append(f"\n      → {describe(s.entry)}", "#7aa2f7")
+            t.append(f"\n      already linked to {self.app.lib.pdf_of(s.entry)}: y links this copy instead", "dim")
+            return Option(t)
         label, style = LABEL[x.level]
         t.append(label + " ", style)
         t.append(x.folder, "dim")
         t.append(x.name)
-        s = x.suggestion
         if s:
             t.append(f"\n      → {describe(s.entry)}", "#7aa2f7")
             t.append(f"\n      {s.reason}", "dim")

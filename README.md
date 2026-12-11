@@ -210,8 +210,13 @@ to, each with the entry it seems to be, read from its file name. Biblio reads th
 ways of naming papers: `Hayes and Wilson (2008) - Title.pdf`, `Hayes - 2008 - Title.pdf`
 (Zotero), `Hayes_2008_Title.pdf`, `Hayes - Title.pdf`, and a file named after the key
 (`Hayes2009.pdf`). A match is *sure* when the first author, the year and the title agree
-(or the key, or the DOI); *maybe* when the year differs (another edition) or the title
-only partly agrees.
+(or the key, or the DOI), or when the first author and the whole title agree but the year
+differs (another edition or a reprint); *maybe* when the title only partly agrees, or the
+file matches several entries equally well.
+
+The same work often sits in two folders (a topic folder and a favourites folder). Once one
+copy is linked, the others are *copies of linked works*: hidden from the list, counted in
+its header, and shown with `f`. `y` on a copy links that one instead.
 
 | Key | Action |
 |---|---|
@@ -224,7 +229,7 @@ only partly agrees.
 | `x` | ignore this PDF (it won't be offered again) |
 | `X` | ignore its whole folder (asks first) |
 | `L` | link every sure match at once (asks first) |
-| `f` | filter: all · sure · maybe · no match · gone |
+| `f` | filter: all · sure · maybe · no match · gone · copies |
 | `A` | show what is ignored; `x` there offers it again |
 | `g` | go to the entry in the main list |
 | `Esc` | close |

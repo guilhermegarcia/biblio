@@ -157,6 +157,10 @@ class Suggestion:
     level: str  # CONFIDENT or MAYBE
     reason: str
     others: list[str] = field(default_factory=list)  # other keys that matched about as well
+    base: str = ""  # the level from the name alone, before the one-PDF-per-entry rule demoted it
+
+    def __post_init__(self) -> None:
+        self.base = self.base or self.level
 
 
 @dataclass
@@ -265,6 +269,8 @@ class Matcher:
             return (0, title, f"{who} and title (no year in the name)", i)
         if same_year and title >= 60:
             return (1, title, f"{who} and year; title {title}%", i)
+        if near_year and lead and title == 100:  # the same book: another edition or a reprint
+            return (0, title, f"{who} and title; another edition? ({k.year} in the entry)", i)
         if (near_year or not info.year) and title >= 85:
             year = f"year {k.year}" if info.year else "no year in the name"
             return (1, title, f"{who} and title; {year}", i)
@@ -300,7 +306,8 @@ class Item:
     found: str | None = None  # broken: a PDF of the same name elsewhere in the folder
     doi: str | None = None  # read from the PDF itself
     outside: bool = False  # a file from outside the PDF folder (dropped): moved in when linked
-    done: bool = False  # linked or set aside in this session (outside files)
+    done: bool = False  # a dropped file set aside (x) in this session; links are read from the shelf
+    copy: bool = False  # a sure match for an entry that already has a PDF: another copy of it
 
     @property
     def level(self) -> str | None:
@@ -324,11 +331,16 @@ class Review:
     rules: dict[str, int] = field(default_factory=dict)  # each ignore rule → PDFs it hides now
 
     def count(self, level: str | None, kind: str = "new") -> int:
-        return sum(1 for i in self.items if i.kind == kind and (kind != "new" or i.level == level))
+        """New PDFs at `level` (copies of linked works aside), or broken links."""
+        return sum(1 for i in self.items if i.kind == kind and (kind != "new" or (i.level == level and not i.copy)))
 
     @property
     def new(self) -> int:
-        return sum(1 for i in self.items if i.kind == "new")
+        return sum(1 for i in self.items if i.kind == "new" and not i.copy)
+
+    @property
+    def copies(self) -> int:
+        return sum(1 for i in self.items if i.copy)
 
     @property
     def broken(self) -> int:
@@ -371,6 +383,9 @@ def review(shelf, root: Path, files: list[PdfFile] | None = None) -> Review:
             same = by_name.get(rel.rsplit("/", 1)[-1], [])
             items.append(Item("broken", rel, root / rel, entry=entry, found=same[0] if same else None))
     _one_pdf_per_entry(items, linked_keys)
+    for item in items:  # Phonology/X.pdf and Favorite readings/X.pdf: one link is enough
+        s = item.suggestion
+        item.copy = bool(s and s.base == CONFIDENT and (s.entry.source, s.entry.key) in linked_keys)
     items.sort(key=lambda i: (i.kind != "broken", ORDER[i.level],
                               -(i.suggestion.score if i.suggestion else 0), i.rel.lower()))
     return Review(items, len(files), n_linked, n_ignored, rules)

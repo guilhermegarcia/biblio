@@ -151,10 +151,12 @@ def print_pdfs(lib: Shelf, pdf_dir: Path) -> int:
         if item.kind == "broken":
             print(f"broken\t{item.rel}\t{item.entry.key}\t" + (f"found at {item.found}" if item.found else ""))
         else:
-            print(f"{s.level if s else 'none'}\t{item.rel}\t{s.entry.key if s else ''}\t"
+            level = "copy" if item.copy else s.level if s else "none"
+            print(f"{level}\t{item.rel}\t{s.entry.key if s else ''}\t"
                   + (f"{s.score}\t{s.reason}" if s else ""))
     sys.stdout.flush()
     print(f"{found.total} PDFs in {config.tilde(pdf_dir)}: {found.linked} linked, {found.ignored} ignored, "
           f"{found.new} to link ({found.count(pdfs.CONFIDENT)} confident, {found.count(pdfs.MAYBE)} maybe, "
-          f"{found.count(None)} without a match), {found.broken} broken links", file=sys.stderr)
+          f"{found.count(None)} without a match), {found.copies} copies of linked works, "
+          f"{found.broken} broken links", file=sys.stderr)
     return 0

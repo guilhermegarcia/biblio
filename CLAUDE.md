@@ -73,6 +73,16 @@ User-facing docs: README.md. This file records decisions and pitfalls.
     Sure = first author + year + title ≥ 85 (or no year + title ≥ 92, or DOI, or key); maybe =
     same year + title ≥ 60, or year off ≤ 30 + title ≥ 85, or title-only ≥ 95 (≥ 4 words).
     `_one_pdf_per_entry` keeps sure ones unambiguous for `L`. On the user's folder: 173 sure, 114 maybe.
+    Then (user, 2026-12-11: "the maybes are clearly sure"): first author + title == 100 with the
+    year off ≤ 30 is sure ("another edition?"); never a prefix (95): Labov *Principles… Volume 3*
+    would match the 1994 vol. 1. `Suggestion.base` keeps the level before the one-per-entry rule.
+  - **Copies (user's call, 2026-12-11):** one PDF per entry. A sure match (`base`) for an entry
+    that already has a PDF (that exists) is a *copy* (`Item.copy`; recomputed in `_open_items`
+    on every refresh, so a twin turns into a copy the moment one is linked): hidden in `P`,
+    counted in the header, `f` → copies shows them. **`y` on a copy replaces the link without
+    asking** (user's call: they don't remember which copy is linked; don't add a confirmation).
+    Copies aren't counted as new in the start notice or `--pdfs`. A linked row is hidden because
+    the shelf links its path, not by a session flag (`Item.done` is only for dropped files set aside).
   - **Drops**: a terminal pastes dropped files' paths. `SearchInput`, `AddInput` and
     `App.on_paste` (the list) catch them via `pdfs.dropped_paths` (shlex, file:// too).
     Pilot: post `events.Paste` to the *app* (as the driver does); posted to a widget it
