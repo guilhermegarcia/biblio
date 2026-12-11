@@ -222,3 +222,128 @@ def test_settings_set_the_pdf_folder(bibpath, pdf_dir, tmp_path, monkeypatch):
             assert app.config.pdf_dir == pdf_dir
     run(go())
     assert config.load().pdf_dir == pdf_dir
+
+
+# ---------------------------------------------------------------- names and matching
+
+@pytest.mark.parametrize("name, surnames, year, title", [
+    ("Hayes and Wilson (2008) - A Maximum Entropy Model of Phonotactics.pdf", ("hayes", "wilson"), "2008",
+     "a maximum entropy model of phonotactics"),
+    ("Nasukawa et al. (2009) - Strength Relations in Phonology.pdf", ("nasukawa",), "2009",
+     "strength relations in phonology"),
+    ("de Lacy (2006) - Markedness - Reduction and Preservation (2nd ed.).pdf", ("de lacy",), "2006",
+     "markedness reduction and preservation"),
+    ("Hayes and Moore-Cantwell (2026).pdf", ("hayes", "moore cantwell"), "2026", None),
+    ("Ding (2023) Stats.pdf", ("ding",), "2023", "stats"),
+    ("Hayes - 2008 - A Maximum Entropy Model.pdf", ("hayes",), "2008", "a maximum entropy model"),
+    ("Clauset_2021_FacultyHiringAndChangingRepresentation.pdf", ("clauset",), "2021",
+     "faculty hiring and changing representation"),
+    ("Zuraw - Lexical vs. Free Variation (slides).pdf", ("zuraw",), None, "lexical vs free variation"),
+    ("D'Imperio et al. - Main Stress in Italian.pdf", ("d imperio",), None, "main stress in italian"),
+    ("Hayes2009.pdf", (), None, None),
+])
+def test_parse_name(name, surnames, year, title):
+    info = pdfs.parse_name(name)
+    assert (info.surnames, info.year, info.title) == (surnames, year, title)
+
+
+def test_title_score_is_strict():
+    s = pdfs._title_score
+    assert s("good work if you can get it", "good work if you can get it how to succeed") == 95  # no subtitle
+    assert s("the phonological mind", "do phonological representations specify the mind") < 85
+    assert s("accents of english 3 beyond the british isles", "accents of english vol 2 the british isles") <= 70
+    assert s("phonetically based phonology", "phonetically based phonology") == 100
+
+
+MORE = SAMPLE + """
+@book{deLacy2006,
+	author       = {de Lacy, Paul},
+	title        = {Markedness: Reduction and Preservation in Phonology},
+	year         = {2006}
+}
+
+@book{Wells1982b,
+	author       = {Wells, John C.},
+	title        = {Accents of English, vol. 2: The British Isles},
+	year         = {1982}
+}
+"""
+
+
+@pytest.fixture
+def more(tmp_path) -> Shelf:
+    p = tmp_path / "more.bib"
+    p.write_text(MORE, encoding="utf-8")
+    return Shelf.open([p])
+
+
+@pytest.mark.parametrize("name, key, level", [
+    ("Hayes and Wilson (2008) - A Maximum Entropy Model of Phonotactics.pdf", "Hayes2009", "confident"),
+    ("Hayes et al. (2008) - A Maximum Entropy Model of Phonotactics.pdf", "Hayes2009", "confident"),
+    ("de Lacy (2006) - Markedness - Reduction and Preservation in Phonology.pdf", "deLacy2006", "confident"),
+    ("Bermúdez-Otero (2001) - Underlyingly Nonmoraic Coda Consonants.pdf", "Berm2001", "confident"),
+    ("Zsiga (2013) - The Sounds of Language - An Introduction to Phonetics and Phonology.pdf",
+     "zsiga2013sounds", "maybe"),  # the entry says 2024: another edition?
+    ("Zsiga - The Sounds of Language - An Introduction to Phonetics and Phonology.pdf",
+     "zsiga2013sounds", "confident"),
+    ("zsiga2013sounds.pdf", "zsiga2013sounds", "confident"),
+    ("Wells (1982) - Accents of English 3 - Beyond the British Isles.pdf", "Wells1982b", "maybe"),  # vol. 2
+    ("Hayes (2008) - Phonology.pdf", None, None),  # one word inside a long title: no
+    ("DK Eyewitness - Sardinia (travel guide).pdf", None, None),
+])
+def test_matcher(more, name, key, level):
+    s = pdfs.Matcher(more.entries).suggest(name)
+    assert (s.entry.key if s else None, s.level if s else None) == (key, level)
+
+
+def touch(root: Path, rel: str) -> None:
+    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+    (root / rel).write_bytes(b"%PDF-1.4\n")
+
+
+def test_review(more, tmp_path):
+    root = tmp_path / "pdfs"
+    for rel in [HAYES, "Favorites/" + HAYES.split("/")[1], "Chess/Kasparov (2003) - My Great Predecessors.pdf",
+                "Travel/x.pdf", "Moved/Bermúdez-Otero (2001) - Underlyingly Nonmoraic Coda Consonants.pdf",
+                "deLacy2006.pdf"]:
+        touch(root, rel)
+    more.ignore_pdf("Travel/")
+    more.link_pdf("Berm2001", "Old/Bermúdez-Otero (2001) - Underlyingly Nonmoraic Coda Consonants.pdf")
+    more.link_pdf("deLacy2006", "deLacy2006.pdf")
+    more.main.pdfs["Gone2000"] = "Chess/Kasparov (2003) - My Great Predecessors.pdf"  # an orphan
+    found = pdfs.review(more, root)
+    assert (found.total, found.linked, found.ignored) == (6, 1, 1)
+    by_rel = {i.rel: i for i in found.items}
+    broken = found.items[0]
+    assert broken.kind == "broken" and broken.entry.key == "Berm2001"
+    assert broken.found == "Moved/Bermúdez-Otero (2001) - Underlyingly Nonmoraic Coda Consonants.pdf"
+    moved = by_rel[broken.found]  # the moved file: still the entry's best match, and confident
+    assert moved.suggestion.entry.key == "Berm2001" and moved.level == "confident"
+    two = [by_rel[HAYES], by_rel["Favorites/" + HAYES.split("/")[1]]]
+    assert sorted(i.level for i in two) == ["confident", "maybe"]  # one PDF per entry in bulk
+    chess = by_rel["Chess/Kasparov (2003) - My Great Predecessors.pdf"]
+    assert chess.orphan_of == "Gone2000" and chess.suggestion is None
+    assert found.count("confident") == 2 and found.broken == 1
+
+
+def test_target_name(more):
+    e = more.find("Hayes2009")
+    assert pdfs.target_name(e, config.DEFAULT_PDF_NAME) == \
+        "Hayes and Wilson (2008) - A Maximum Entropy Model of Phonotactics.pdf"
+    assert pdfs.target_name(more.find("deLacy2006"), config.DEFAULT_PDF_NAME) == \
+        "de Lacy (2006) - Markedness - Reduction and Preservation in Phonology.pdf"
+    assert pdfs.target_name(more.find("Berm2001"), "{key} {title}") == \
+        "Berm2001 Underlyingly nonmoraic coda consonants.pdf"
+
+
+def test_move_into(tmp_path):
+    root = tmp_path / "pdfs"
+    root.mkdir()
+    for n in range(2):
+        src = tmp_path / f"download{n}.pdf"
+        src.write_bytes(b"%PDF")
+        rel = pdfs.move_into(src, root, "Phonology/New", "Hayes (2009) - T.pdf")
+        assert not src.exists()
+    assert rel == "Phonology/New/Hayes (2009) - T (2).pdf" and (root / rel).exists()
+    with pytest.raises(ValueError):
+        pdfs.move_into(tmp_path / "x.pdf", root, "../outside", "x.pdf")

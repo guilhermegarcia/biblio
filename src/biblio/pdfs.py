@@ -6,16 +6,38 @@ folder, `pdf_dir` in the config), so the .bib itself never changes. No Textual h
 Cloud folders (Dropbox, iCloud Drive, OneDrive…) keep many files online only: on macOS
 such a file is "dataless" and reading it downloads it. Scanning and matching use names
 only; a file's contents are read only when the user asks (or the file is local).
+
+Matching reads the common ways people name papers:
+    Hayes and Wilson (2008) - A Maximum Entropy Model of Phonotactics.pdf
+    Hayes - 2008 - A Maximum Entropy Model.pdf        (Zotero / ZotFile)
+    Hayes_2008_AMaximumEntropyModel.pdf
+    Zuraw - Lexical vs. Free Variation (slides).pdf   (no year)
+    Hayes2009.pdf                                     (the entry's key)
 """
 
 from __future__ import annotations
 
 import os
+import re
+import shutil
 import stat
-from dataclasses import dataclass
+import unicodedata
+from collections.abc import Iterable
+from dataclasses import dataclass, field
 from pathlib import Path
 
+from rapidfuzz import fuzz, process
+
+from .bibfile import Entry
+from .text import authors, clean, fold, surname
+
 DATALESS = getattr(stat, "SF_DATALESS", 0x40000000)  # macOS: the file's data is in the cloud
+CONFIDENT, MAYBE = "confident", "maybe"
+
+
+def nfc(s: str) -> str:
+    """One spelling for a path: macOS may hand back é as e + accent (NFD)."""
+    return unicodedata.normalize("NFC", s)
 
 
 def online_only(path: Path) -> bool:
@@ -43,3 +65,365 @@ def locate(root: Path | None, rel: str | None) -> Located | None:
     path = root / rel
     exists = path.is_file()
     return Located(rel, path, exists, exists and online_only(path))
+
+
+# ---------------------------------------------------------------- the folder
+
+@dataclass(frozen=True)
+class PdfFile:
+    rel: str  # relative to the PDF folder, / separated, NFC
+    path: Path
+    online_only: bool
+
+
+def scan(root: Path) -> list[PdfFile]:
+    """Every PDF under `root` (hidden folders and files skipped). Names only: nothing is read."""
+    out = []
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for name in sorted(files):
+            if name.startswith(".") or not name.lower().endswith(".pdf"):
+                continue
+            path = Path(folder) / name
+            out.append(PdfFile(nfc(path.relative_to(root).as_posix()), path, online_only(path)))
+    return out
+
+
+def is_ignored(rel: str, ignored: Iterable[str]) -> bool:
+    """`ignored` holds files and folders (ending in /), relative to the PDF folder."""
+    return any(rel == i or (i.endswith("/") and rel.startswith(i)) for i in ignored)
+
+
+# ---------------------------------------------------------------- reading a file name
+
+@dataclass(frozen=True)
+class NameInfo:
+    surnames: tuple[str, ...]  # normalized (see norm), first author first: "de lacy", "hayes"
+    year: str | None
+    title: str | None  # normalized
+    stem: str  # the name without .pdf, as written
+
+
+NOTE = re.compile(r"\s*\([^()]*\)\s*$")  # a trailing (slides), (2nd ed.)
+YEAR = r"(?P<year>\d{4})[a-z]?"
+PATTERNS = [
+    re.compile(rf"^(?P<authors>.+?) \({YEAR}\)(?:\s*-?\s*(?P<title>.+))?$"),  # Hayes (2008) - Title
+    re.compile(rf"^(?P<authors>[^-]+?) - {YEAR} - (?P<title>.+)$"),  # Hayes - 2008 - Title
+    re.compile(rf"^(?P<authors>[^_]+?)_{YEAR}_(?P<title>.+)$"),  # Hayes_2008_Title
+    re.compile(r"^(?P<authors>[^-]+?) - (?P<title>.+)$"),  # Zuraw - Title
+]
+SPLIT_AUTHORS = re.compile(r",\s*|\s+and\s+|\s*&\s*")
+CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
+
+
+def norm(s: str) -> str:
+    """For comparing names and titles: folded, punctuation gone, spaces collapsed."""
+    return " ".join(re.sub(r"[^\w\s]|_", " ", fold(s)).split())
+
+
+def squash(s: str) -> str:
+    """For comparing surnames: D'Imperio = dimperio, de Lacy = delacy, Moore-Cantwell = moorecantwell."""
+    return norm(s).replace(" ", "")
+
+
+def parse_name(name: str) -> NameInfo:
+    stem = nfc(name[:-4] if name.lower().endswith(".pdf") else name)
+    for pattern in PATTERNS:
+        m = pattern.match(stem)
+        if not m:
+            continue
+        people = m.group("authors").replace(" et al.", "").replace(" et al", "")
+        surnames = tuple(s for s in (norm(p) for p in SPLIT_AUTHORS.split(people)) if s)
+        title = m.group("title")
+        if title:
+            while NOTE.search(title) and NOTE.sub("", title):
+                title = NOTE.sub("", title)
+            if "_" in title or (" " not in title and CAMEL.search(title)):
+                title = CAMEL.sub(" ", title.replace("_", " "))
+        return NameInfo(surnames, m.groupdict().get("year"), norm(title) if title else None, stem)
+    return NameInfo((), None, None, stem)
+
+
+# ---------------------------------------------------------------- matching
+
+@dataclass
+class Suggestion:
+    entry: Entry
+    score: int
+    level: str  # CONFIDENT or MAYBE
+    reason: str
+    others: list[str] = field(default_factory=list)  # other keys that matched about as well
+
+
+@dataclass
+class _Known:
+    entry: Entry
+    surnames: list[str]  # squashed; authors, else editors; first one first
+    lasts: list[str]  # each surname's last word (a "First Last" name gives only Last)
+    year: str
+    title: str  # normalized, with the subtitle field if any
+
+
+NUMBER = re.compile(r"\d+")
+
+
+def _title_score(a: str, b: str) -> int:
+    """How alike two normalized titles are, 0–100. Strict on purpose: one title's words
+    inside the other's is not a match (`The Phonological Mind` vs a long paper title), but
+    a missing subtitle is (`Good work if you can get it` vs `… - How to succeed in academia`).
+    Volume and edition numbers must agree (`Accents of English 3` is not vol. 2)."""
+    if not a or not b:
+        return 0
+    if a == b:
+        return 100
+    nums_a, nums_b = set(NUMBER.findall(a)), set(NUMBER.findall(b))
+    cap = 70 if nums_a and nums_b and nums_a != nums_b else 100
+    short, long_ = sorted((a, b), key=len)
+    if len(short.split()) >= 3 and long_.startswith(short + " "):
+        return min(cap, 95)
+    return min(cap, round(max(fuzz.ratio(a, b), fuzz.token_sort_ratio(a, b))))
+
+
+class Matcher:
+    """Suggests the entry a PDF belongs to, from its file name. Built once per scan."""
+
+    def __init__(self, entries: Iterable[Entry]):
+        self.known: list[_Known] = []
+        self.by_surname: dict[str, list[int]] = {}
+        self.by_key: dict[str, int] = {}
+        for e in entries:
+            people = authors(e.get("author")) or authors(e.get("editor"))
+            names = [squash(surname(p)) for p in people]
+            names = [n for n in names if n]
+            lasts = [squash(clean(p).split(",")[0].split()[-1]) if clean(p).split() else "" for p in people]
+            title = norm(e.get("title") or "")
+            if e.has("subtitle"):
+                title += " " + norm(e.get("subtitle") or "")
+            i = len(self.known)
+            self.known.append(_Known(e, names, lasts, (e.get("year") or "").strip("{} "), title))
+            self.by_key.setdefault(e.key, i)
+            for n in {*names, *(x for x in lasts if x)}:
+                self.by_surname.setdefault(n, []).append(i)
+        self.titles = [k.title for k in self.known]
+
+    def suggest(self, name: str) -> Suggestion | None:
+        info = parse_name(name)
+        if info.stem in self.by_key:
+            return Suggestion(self.known[self.by_key[info.stem]].entry, 100, CONFIDENT, "named after the key")
+        ranked: list[tuple[int, int, str, str]] = []  # (level rank, score, reason, index)
+        for i in self._by_surnames(info):
+            ranked.append(self._judge(info, i))
+        if not ranked and info.title:
+            ranked = self._title_only(info)
+        ranked = [r for r in ranked if r[0] < 2]
+        if not ranked:
+            return None
+        ranked.sort(key=lambda r: (r[0], -r[1]))
+        level, score, reason, i = ranked[0]
+        others = [self.known[j].entry.key for lv, sc, _, j in ranked[1:] if lv == level and sc >= score - 3]
+        if others and level == 0:
+            level, reason = 1, reason + "; others match as well"
+        return Suggestion(self.known[i].entry, score, CONFIDENT if level == 0 else MAYBE, reason, others)
+
+    @staticmethod
+    def _forms(name: str) -> set[str]:
+        """A file's surname as the index knows names: whole (de lacy → delacy) and last word."""
+        return {squash(name), squash(name.split()[-1])} - {""}
+
+    def _by_surnames(self, info: NameInfo) -> list[int]:
+        if not info.surnames:
+            return []
+        found = [i for form in self._forms(info.surnames[0]) for i in self.by_surname.get(form, [])]
+        return list(dict.fromkeys(found))
+
+    def _judge(self, info: NameInfo, i: int) -> tuple[int, int, str, int]:
+        """(0 confident · 1 maybe · 2 no, score, reason, i) for entry i, whose authors include
+        the file's first surname."""
+        k = self.known[i]
+        lead = bool(self._forms(info.surnames[0]) & {*k.surnames[:1], *k.lasts[:1]})
+        title = _title_score(info.title or "", k.title)
+        same_year = bool(info.year) and info.year == k.year
+        near_year = bool(info.year) and k.year.isdigit() and abs(int(info.year) - int(k.year)) <= 30
+        who = "first author" if lead else "an author"
+        if info.title is None:
+            if same_year and lead:
+                return (0, 90, f"{who} and year", i)
+            return (2, 0, "", i)
+        if same_year and lead and title >= 85:
+            return (0, title, f"{who}, year and title", i)
+        if not info.year and lead and title >= 92:
+            return (0, title, f"{who} and title (no year in the name)", i)
+        if same_year and title >= 60:
+            return (1, title, f"{who} and year; title {title}%", i)
+        if (near_year or not info.year) and title >= 85:
+            year = f"year {k.year}" if info.year else "no year in the name"
+            return (1, title, f"{who} and title; {year}", i)
+        return (2, title, "", i)
+
+    def _title_only(self, info: NameInfo) -> list[tuple[int, int, str, int]]:
+        """No entry by that author: a long title that is almost the same, as a maybe."""
+        if len(info.title.split()) < 4:
+            return []
+        hit = process.extractOne(info.title, self.titles, scorer=fuzz.ratio, score_cutoff=95)
+        if not hit:
+            return []
+        _, score, i = hit
+        k = self.known[i]
+        if info.year and k.year and info.year != k.year:
+            return []
+        return [(1, round(score), "title only (the author's name differs)", i)]
+
+
+# ---------------------------------------------------------------- the review list
+
+@dataclass
+class Item:
+    """A PDF to link (`kind` new), or a link whose PDF is gone (`kind` broken)."""
+
+    kind: str  # "new" or "broken"
+    rel: str  # relative to the PDF folder (an outside file: its absolute path)
+    path: Path
+    online_only: bool = False
+    suggestion: Suggestion | None = None
+    orphan_of: str | None = None  # new: it was linked to this key, which no longer exists
+    entry: Entry | None = None  # broken: the entry whose link points nowhere
+    found: str | None = None  # broken: a PDF of the same name elsewhere in the folder
+    doi: str | None = None  # read from the PDF itself
+
+    @property
+    def level(self) -> str | None:
+        return self.suggestion.level if self.suggestion else None
+
+    @property
+    def folder(self) -> str:
+        return self.rel.rsplit("/", 1)[0] + "/" if "/" in self.rel else ""
+
+    @property
+    def name(self) -> str:
+        return self.rel.rsplit("/", 1)[-1]
+
+
+@dataclass
+class Review:
+    items: list[Item]
+    total: int = 0  # PDFs in the folder
+    linked: int = 0
+    ignored: int = 0
+
+    def count(self, level: str | None, kind: str = "new") -> int:
+        return sum(1 for i in self.items if i.kind == kind and (kind != "new" or i.level == level))
+
+    @property
+    def new(self) -> int:
+        return sum(1 for i in self.items if i.kind == "new")
+
+    @property
+    def broken(self) -> int:
+        return self.count(None, "broken")
+
+
+ORDER = {CONFIDENT: 0, MAYBE: 1, None: 3}
+
+
+def review(shelf, root: Path, files: list[PdfFile] | None = None) -> Review:
+    """The PDFs under `root` that no entry links to and that aren't ignored, each with a
+    suggestion; and the links whose PDF is gone. `shelf`: a Shelf."""
+    files = scan(root) if files is None else files
+    links = {nfc(rel): value for rel, value in shelf.links.items()}
+    ignored = shelf.ignored_pdfs
+    matcher = Matcher(shelf.entries)
+    present = {f.rel for f in files}
+    linked_keys = {(e.source, e.key) for rel, (e, _) in links.items() if e is not None and rel in present}
+    by_name: dict[str, list[str]] = {}
+    items: list[Item] = []
+    n_linked = n_ignored = 0
+    for f in files:
+        link = links.get(f.rel)
+        if link and link[0] is not None:
+            n_linked += 1
+            continue
+        if is_ignored(f.rel, ignored):
+            n_ignored += 1
+            continue
+        by_name.setdefault(f.rel.rsplit("/", 1)[-1], []).append(f.rel)
+        item = Item("new", f.rel, f.path, f.online_only, orphan_of=link[1] if link else None)
+        item.suggestion = matcher.suggest(f.rel.rsplit("/", 1)[-1])
+        items.append(item)
+    for rel, (entry, _key) in sorted(links.items()):
+        if entry is not None and rel not in present:
+            same = by_name.get(rel.rsplit("/", 1)[-1], [])
+            items.append(Item("broken", rel, root / rel, entry=entry, found=same[0] if same else None))
+    _one_pdf_per_entry(items, linked_keys)
+    items.sort(key=lambda i: (i.kind != "broken", ORDER[i.level],
+                              -(i.suggestion.score if i.suggestion else 0), i.rel.lower()))
+    return Review(items, len(files), n_linked, n_ignored)
+
+
+def _one_pdf_per_entry(items: list[Item], linked: set) -> None:
+    """Bulk linking takes only confident suggestions: keep those unambiguous. An entry that
+    already has a PDF, or that two PDFs point to, is only a maybe."""
+    best: dict[tuple, Item] = {}
+    for item in items:
+        s = item.suggestion
+        if item.kind != "new" or s is None or s.level != CONFIDENT:
+            continue
+        ident = (s.entry.source, s.entry.key)
+        if ident in linked:
+            s.level, s.reason = MAYBE, s.reason + "; the entry already has a PDF"
+        elif ident in best:
+            other = best[ident]
+            loser = item if other.suggestion.score >= s.score else other
+            loser.suggestion.level = MAYBE
+            loser.suggestion.reason += "; another PDF matches this entry too"
+            if loser is other:
+                best[ident] = item
+        else:
+            best[ident] = item
+
+
+# ---------------------------------------------------------------- new files: name and move
+
+UNSAFE = re.compile(r'[<>"|?*\\\x00-\x1f]')  # not allowed in Windows names (or awkward anywhere)
+
+
+def people(entry: Entry) -> str:
+    """Hayes · Hayes and Wilson · Nasukawa et al. (authors, else editors)."""
+    names = [surname(p) for p in (authors(entry.get("author")) or authors(entry.get("editor")))]
+    names = [n for n in names if n]
+    if len(names) > 2:
+        return f"{names[0]} et al."
+    return " and ".join(names) or "Anonymous"
+
+
+def target_name(entry: Entry, template: str) -> str:
+    """The file name a PDF moved into the folder gets: `template` filled for `entry`."""
+    title = clean(entry.get("title") or "")
+    if entry.has("subtitle"):
+        title += ": " + clean(entry.get("subtitle") or "")
+    title = title.replace(": ", " - ").replace(":", " -").replace("/", "-")
+    values = {"{authors}": people(entry), "{year}": (entry.get("year") or "").strip("{} ") or "n.d.",
+              "{title}": title, "{key}": entry.key}
+    name = template
+    for slot, value in values.items():
+        name = name.replace(slot, value)
+    name = " ".join(UNSAFE.sub("", name.replace("/", "-")).split()).strip(" .") or entry.key
+    while len(name.encode("utf-8")) > 200:  # file names stop at 255 bytes
+        name = name[:-1]
+    return name.rstrip(" .-") + ".pdf"
+
+
+def move_into(src: Path, root: Path, folder: str, name: str) -> str:
+    """Move `src` to `root/folder/name` (a free name: `name (2).pdf` if taken). Returns its
+    path relative to `root`. The folder must be inside `root`; it's created if new."""
+    dest_dir = (root / folder).resolve()
+    if not dest_dir.is_relative_to(root.resolve()):
+        raise ValueError(f"{folder} is outside the PDF folder")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    stem = name[:-4] if name.lower().endswith(".pdf") else name
+    dest = dest_dir / f"{stem}.pdf"
+    n = 2
+    while dest.exists():
+        dest = dest_dir / f"{stem} ({n}).pdf"
+        n += 1
+    shutil.move(src, dest)
+    return nfc(dest.relative_to(root.resolve()).as_posix())

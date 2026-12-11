@@ -55,6 +55,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("-n", "--limit", type=int, default=50, help="with -p/-j: at most N matches (default 50)")
     ap.add_argument("--check", action="store_true", help="report missing/suspect fields and duplicates")
     ap.add_argument("--all", action="store_true", help="with --check: include info-level notes")
+    ap.add_argument("--pdfs", action="store_true",
+                    help="list the PDFs in pdf_dir not yet linked, with the entry each seems to be (P in the TUI)")
     ap.add_argument("--settings", action="store_true",
                     help="choose the citation style (Typst, LaTeX…), the layout and the .bib files (also , in the TUI)")
     ap.add_argument("-V", "--version", action="version", version=f"{NAME} {__version__} by {AUTHOR}")
@@ -68,7 +70,7 @@ def main(argv: list[str] | None = None) -> None:
         run_settings(cfg, first_run=False)
         return
     paths, from_config = bib_paths(args.file, cfg)
-    tui = not (args.check or args.json or args.plain)
+    tui = not (args.check or args.json or args.plain or args.pdfs)
     if not paths and tui and sys.stdin.isatty() and sys.stdout.isatty():
         cfg = run_settings(cfg, first_run=True)
         paths, from_config = list(cfg.files), True
@@ -84,6 +86,10 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.check:
         sys.exit(print_check(lib, show_info=args.all))
+    if args.pdfs:
+        if cfg.pdf_dir is None or not cfg.pdf_dir.is_dir():
+            sys.exit(f"biblio: no PDF folder: set pdf_dir in {config.config_path()} (or with , in the TUI)")
+        sys.exit(print_pdfs(lib, cfg.pdf_dir))
     if args.json or args.plain:
         hits = search(index(lib.entries), query, limit=args.limit)
         if args.json:
@@ -132,3 +138,21 @@ def print_check(lib: Shelf, show_info: bool = False) -> int:
     print(f"{len(lib.entries)} entries: {counts['error']} errors, {counts['warning']} warnings, "
           f"{counts['info']} info{note}" + (f", {accepted} accepted (sidecar)" if accepted else ""), file=sys.stderr)
     return 1 if counts[ERROR] else 0
+
+
+def print_pdfs(lib: Shelf, pdf_dir: Path) -> int:
+    """--pdfs: what P would show, as text. Names only: no PDF is opened or downloaded."""
+    from . import pdfs
+    found = pdfs.review(lib, pdf_dir)
+    for item in found.items:
+        s = item.suggestion
+        if item.kind == "broken":
+            print(f"broken\t{item.rel}\t{item.entry.key}\t" + (f"found at {item.found}" if item.found else ""))
+        else:
+            print(f"{s.level if s else 'none'}\t{item.rel}\t{s.entry.key if s else ''}\t"
+                  + (f"{s.score}\t{s.reason}" if s else ""))
+    sys.stdout.flush()
+    print(f"{found.total} PDFs in {config.tilde(pdf_dir)}: {found.linked} linked, {found.ignored} ignored, "
+          f"{found.new} to link ({found.count(pdfs.CONFIDENT)} confident, {found.count(pdfs.MAYBE)} maybe, "
+          f"{found.count(None)} without a match), {found.broken} broken links", file=sys.stderr)
+    return 0
