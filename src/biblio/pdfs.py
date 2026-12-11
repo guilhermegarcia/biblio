@@ -289,6 +289,8 @@ class Item:
     entry: Entry | None = None  # broken: the entry whose link points nowhere
     found: str | None = None  # broken: a PDF of the same name elsewhere in the folder
     doi: str | None = None  # read from the PDF itself
+    outside: bool = False  # a file from outside the PDF folder (dropped): moved in when linked
+    done: bool = False  # linked or set aside in this session (outside files)
 
     @property
     def level(self) -> str | None:
@@ -309,6 +311,7 @@ class Review:
     total: int = 0  # PDFs in the folder
     linked: int = 0
     ignored: int = 0
+    rules: dict[str, int] = field(default_factory=dict)  # each ignore rule → PDFs it hides now
 
     def count(self, level: str | None, kind: str = "new") -> int:
         return sum(1 for i in self.items if i.kind == kind and (kind != "new" or i.level == level))
@@ -330,7 +333,8 @@ def review(shelf, root: Path, files: list[PdfFile] | None = None) -> Review:
     suggestion; and the links whose PDF is gone. `shelf`: a Shelf."""
     files = scan(root) if files is None else files
     links = {nfc(rel): value for rel, value in shelf.links.items()}
-    ignored = shelf.ignored_pdfs
+    ignored = set(shelf.ignored_pdfs)  # a copy: this runs in a thread while the app goes on
+    rules = dict.fromkeys(sorted(ignored), 0)
     matcher = Matcher(shelf.entries)
     present = {f.rel for f in files}
     linked_keys = {(e.source, e.key) for rel, (e, _) in links.items() if e is not None and rel in present}
@@ -344,6 +348,9 @@ def review(shelf, root: Path, files: list[PdfFile] | None = None) -> Review:
             continue
         if is_ignored(f.rel, ignored):
             n_ignored += 1
+            for rule in rules:
+                if is_ignored(f.rel, (rule,)):
+                    rules[rule] += 1
             continue
         by_name.setdefault(f.rel.rsplit("/", 1)[-1], []).append(f.rel)
         item = Item("new", f.rel, f.path, f.online_only, orphan_of=link[1] if link else None)
@@ -356,7 +363,7 @@ def review(shelf, root: Path, files: list[PdfFile] | None = None) -> Review:
     _one_pdf_per_entry(items, linked_keys)
     items.sort(key=lambda i: (i.kind != "broken", ORDER[i.level],
                               -(i.suggestion.score if i.suggestion else 0), i.rel.lower()))
-    return Review(items, len(files), n_linked, n_ignored)
+    return Review(items, len(files), n_linked, n_ignored, rules)
 
 
 def _one_pdf_per_entry(items: list[Item], linked: set) -> None:

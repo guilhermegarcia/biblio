@@ -67,7 +67,7 @@ Screen {
 }
 
 /* dialogs */
-QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen, SettingsScreen {
+QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen, SettingsScreen, PdfScreen, EntryPicker {
     align: center middle;
     background: $background 60%;
 }
@@ -101,7 +101,7 @@ QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen, SettingsScreen {
     height: 85%;
 }
 
-#issues {
+#issues, #pdf-list {
     height: 1fr;
     border: none;
     margin: 1 0;
@@ -109,7 +109,8 @@ QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen, SettingsScreen {
     text-overflow: ellipsis;
 }
 
-#issues > .option-list--option-highlighted {
+#issues > .option-list--option-highlighted, #pdf-list > .option-list--option-highlighted,
+#pick-list > .option-list--option-highlighted {
     background: $accent 35%;
     text-style: none;
 }
@@ -176,4 +177,15 @@ QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen, SettingsScreen {
 #body.stacked #side {
     width: 100%;
     height: 1fr;
+}
+
+/* P: the entry picker (/ in the PDF list) */
+#pick-query {
+    margin: 1 0 0 0;
+}
+
+#pick-list {
+    height: 16;
+    border: none;
+    margin: 1 0;
 }

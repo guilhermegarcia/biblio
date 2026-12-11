@@ -286,7 +286,12 @@ class Library:
         self._save_sidecar()
 
     def link_pdfs(self, links: dict[str, str]) -> None:
-        """Link entries to PDFs (key → path relative to the PDF folder), one write for all."""
+        """Link entries to PDFs (key → path relative to the PDF folder), one write for all.
+        A link from a key that no longer exists to one of these PDFs is dropped."""
+        keys = self.keys()
+        taken = set(links.values())
+        for key in [k for k, rel in self.pdfs.items() if rel in taken and k not in keys]:
+            del self.pdfs[key]
         self.pdfs.update(links)
         self._save_sidecar()
 

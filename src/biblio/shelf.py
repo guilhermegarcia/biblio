@@ -124,7 +124,7 @@ class Shelf:
         out: dict[str, tuple[Entry | None, str]] = {}
         for lib in self.libraries:
             entries = {e.key: e for e in lib.entries}
-            for key, rel in lib.pdfs.items():
+            for key, rel in dict(lib.pdfs).items():  # a copy: read from a thread too
                 if rel not in out or out[rel][0] is None:
                     out[rel] = (entries.get(key), key)
         return out

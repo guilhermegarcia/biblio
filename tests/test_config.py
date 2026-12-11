@@ -152,8 +152,9 @@ def test_ctrl_p_is_a_plain_menu(bibpath):
             await pilot.press("escape", "ctrl+p")
             await pilot.pause()
             assert isinstance(app.screen, MenuScreen)
-            assert [i.label for i in app.screen.items] == ["Settings", "Check the library for problems", "Theme", "Reload", "Help", "Quit"]
-            await pilot.press("j", "j", "j", "j", "enter")   # Help
+            assert [i.label for i in app.screen.items] == ["Settings", "Check the library for problems", "Link PDFs",
+                                                           "Theme", "Reload", "Help", "Quit"]
+            await pilot.press("j", "j", "j", "j", "j", "enter")   # Help
             await pilot.pause()
             assert type(app.screen).__name__ == "HelpScreen"
             await pilot.press("escape", "ctrl+p", "c")        # a letter the menu doesn't use: nothing
@@ -172,7 +173,7 @@ def test_theme_menu_previews_saves_and_restores(bibpath, tmp_path, monkeypatch):
         app = BiblioApp(Library.open(bibpath), config=Config(files=(bibpath,)))
         async with app.run_test(size=(100, 40)) as pilot:
             assert app.theme == "tokyo-night"
-            await pilot.press("escape", "ctrl+p", "j", "j", "enter")   # Theme
+            await pilot.press("escape", "ctrl+p", "j", "j", "j", "enter")   # Theme
             await pilot.pause()
             assert isinstance(app.screen, ThemeScreen)
             await pilot.press("k")
@@ -181,7 +182,7 @@ def test_theme_menu_previews_saves_and_restores(bibpath, tmp_path, monkeypatch):
             await pilot.press("escape")                                # back: restored
             await pilot.pause()
             assert app.theme == "tokyo-night" and not config.config_path().exists()
-            await pilot.press("ctrl+p", "j", "j", "enter", "k", "enter")
+            await pilot.press("ctrl+p", "j", "j", "j", "enter", "k", "enter")
             await pilot.pause()
             picked = app.theme
         assert picked != "tokyo-night"

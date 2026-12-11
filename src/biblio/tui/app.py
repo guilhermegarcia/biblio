@@ -30,6 +30,7 @@ from .layout import latin
 from .view import entry_view
 from .screens import PASTED, SEVERITY_STYLE, AddScreen, ConfirmScreen, HelpScreen, IssuesScreen, QuitScreen
 from .menu import MenuItem, MenuScreen, ThemeScreen
+from .pdfscreen import PdfScreen
 from .settings import SettingsScreen
 
 CHORD_TIMEOUT = 0.8  # seconds allowed between the two keys of gg / dd
@@ -65,6 +66,7 @@ class BiblioApp(App):
         Binding("exclamation_mark", "issues", "Check", key_display="!", show=False),
         Binding("o", "open", "Open", show=False),
         Binding("O", "open_web", "Open the DOI / URL", show=False),
+        Binding("P", "pdfs", "PDFs to link", show=False),
         Binding("R", "reload", "Reload", show=False),
         Binding("comma", "settings", "Settings", key_display=",", show=False),
         Binding("ctrl+p", "menu", "Menu", key_display="^p"),
@@ -87,6 +89,7 @@ class BiblioApp(App):
         self._chord: tuple[str, float] | None = None
         self._touched: list[str] = []  # key each undoable change was about (cursor after u)
         self._untouched: list[str] = []  # the same for redo
+        self.pdf_review: pdfs.Review | None = None  # the last scan of the PDF folder
 
     # ------------------------------------------------------------ layout
     def compose(self) -> ComposeResult:
@@ -114,6 +117,7 @@ class BiblioApp(App):
         if self.initial_query:
             box.value = self.initial_query
         self.run_search(self.initial_query)
+        self._scan_pdfs()
         if self.initial_query:
             self.query_one("#results").focus()
         else:
@@ -223,12 +227,89 @@ class BiblioApp(App):
         """The entry's linked PDF (None without a PDF folder or a link)."""
         return pdfs.locate(self.config.pdf_dir, self.lib.pdf_of(e))
 
+    @work(thread=True, exclusive=True, group="pdfs")
+    def _scan_pdfs(self, notice: bool = True) -> None:
+        """Scan the PDF folder (names only) in the background; tell if there's something new."""
+        root = self.config.pdf_dir
+        if root is None or not root.is_dir():
+            return
+        try:
+            found = pdfs.review(self.lib, root)
+        except OSError as err:
+            self.call_from_thread(self.notify, f"can't scan the PDF folder: {err}", severity="warning")
+            return
+        self.call_from_thread(self._pdfs_scanned, found, notice)
+
+    def _pdfs_scanned(self, found: pdfs.Review, notice: bool) -> None:
+        self.pdf_review = found
+        screen = next((s for s in self.screen_stack if isinstance(s, PdfScreen)), None)
+        if screen is not None:
+            screen.scanned(found)
+        if not notice or not (found.new or found.broken):
+            return
+        parts = [f"{found.new} new PDF{'s' if found.new != 1 else ''}"]
+        if sure := found.count(pdfs.CONFIDENT):
+            parts[0] += f" ({sure} with a sure match)"
+        if found.broken:
+            parts.append(f"{found.broken} link{'s' if found.broken != 1 else ''} to a missing PDF")
+        self.notify(" · ".join(parts) + " · P to review", timeout=6)
+
+    def action_pdfs(self) -> None:
+        """P: the PDFs in the folder that no entry links to yet."""
+        root = self.config.pdf_dir
+        if root is None:
+            self.notify("no PDF folder yet: choose one in the settings (,)", timeout=3)
+            return
+        if not root.is_dir():
+            self.notify(f"PDF folder not found: {settings.tilde(root)}", severity="warning")
+            return
+        self.push_screen(PdfScreen(self.pdf_review), lambda key: self._jump(key) if key else None)
+
+    def open_pdf(self, path: Path) -> None:
+        system.open_url(str(path))
+        if pdfs.online_only(path):
+            self.notify("opening it: the cloud copy downloads first", timeout=3)
+
+    def link_item(self, item: pdfs.Item, entry: Entry) -> bool:
+        """Link a PDF of the review list to `entry`. True when done (now)."""
+        self.lib.link_pdf(entry.key, item.rel, entry.source)
+        item.done = True
+        self._refresh(self.current.key if self.current else None)
+        self.notify(f"linked {entry.key} ← {item.name}", timeout=2, markup=False)
+        return True
+
+    def link_many(self, pairs: list[tuple[pdfs.Item, Entry]]) -> None:
+        self.lib.link_pdfs([(entry, item.rel) for item, entry in pairs])
+        for item, _ in pairs:
+            item.done = True
+        self._refresh(self.current.key if self.current else None)
+        self.notify(f"linked {len(pairs)} PDFs", timeout=2)
+
+    def relink(self, item: pdfs.Item) -> None:
+        """A link whose PDF is gone, to the file of the same name found elsewhere."""
+        self.lib.link_pdf(item.entry.key, item.found, item.entry.source)
+        item.done = True
+        self._refresh(self.current.key if self.current else None)
+        self.notify(f"{item.entry.key} → {item.found}", timeout=2, markup=False)
+
+    def add_for_pdf(self, item: pdfs.Item) -> None:
+        """a in the PDF list: add an entry (DOI or BibTeX) and link the PDF to it."""
+        self.push_screen(AddScreen(item.doi or "", f"Add an entry for {item.name}"),
+                         lambda value: self._add_from(value, item))
+
+    def _unlink(self, e: Entry) -> None:
+        self.lib.unlink_pdf(e.key, e.source)
+        self._refresh(e.key)
+        self.notify(f"{e.key}: PDF unlinked (P offers it again)", timeout=2)
+
     # ------------------------------------------------------------ writing
-    def _change(self, action, *args, about: str, keep: str | None = None, done: str = "") -> None:
+    def _change(self, action, *args, about: str, keep: str | None = None, done: str = "") -> bool:
         """An undoable change about entry `about` (u puts the cursor back on it)."""
         if self._write(action, *args, keep=keep, done=done):
             self._touched.append(about)
             self._untouched.clear()
+            return True
+        return False
 
     def _write(self, action, *args, keep: str | None = None, done: str = "") -> bool:
         try:
@@ -327,38 +408,42 @@ class BiblioApp(App):
     def action_add(self) -> None:
         self.push_screen(AddScreen(), self._add_from)
 
-    def _add_from(self, value: str) -> None:
+    def _add_from(self, value: str, pdf: pdfs.Item | None = None) -> None:
+        """What the add box answered. `pdf`: a PDF to link to the entry once it's added."""
         if not value:
             return
         if value.startswith(PASTED):
-            self._propose_pasted(value[len(PASTED):])
+            self._propose_pasted(value[len(PASTED):], pdf=pdf)
             return
         if value == "\0clipboard":
             text = system.paste()
             if text is None:
                 self.notify("no clipboard tool found (wl-paste, xclip or xsel)", severity="warning")
                 return
-            self._propose_pasted(text, "on the clipboard")
+            self._propose_pasted(text, "on the clipboard", pdf=pdf)
             return
         found = doi.extract(value)
         if not found:
             self.notify("that doesn't look like a DOI (10.xxxx/…)", severity="warning")
             return
         if dup := self._has_doi(found):
+            if pdf is not None:
+                self.link_item(pdf, self.lib.find(dup))
+                return
             self.notify(f"already in the file: {dup}", severity="warning")
             self._jump(dup)
             return
         self.notify(f"fetching {found}…", timeout=2)
-        self._fetch(found)
+        self._fetch(found, pdf)
 
     @work(thread=True, exclusive=True, group="doi")
-    def _fetch(self, found: str) -> None:
+    def _fetch(self, found: str, pdf: pdfs.Item | None = None) -> None:
         try:
             text = doi.fetch(found)
         except LookupError as err:
             self.call_from_thread(self.notify, str(err), severity="error")
             return
-        self.call_from_thread(self._propose, text)
+        self.call_from_thread(self._propose, text, False, pdf)
 
     def _has_doi(self, value: str) -> str | None:
         value = value.lower()
@@ -368,7 +453,7 @@ class BiblioApp(App):
                 return e.key
         return None
 
-    def _propose_pasted(self, text: str, where: str = "in what you pasted") -> None:
+    def _propose_pasted(self, text: str, where: str = "in what you pasted", pdf: pdfs.Item | None = None) -> None:
         """Pasted BibTeX: one entry, proposed like a DOI's (formatted, fresh key, y/e/n)."""
         entries = [b for b in parse(text) if isinstance(b, Entry) and b.type not in SPECIAL]
         if not entries:
@@ -376,9 +461,9 @@ class BiblioApp(App):
         elif len(entries) > 1:
             self.notify(f"{len(entries)} entries {where}: add them one at a time", severity="warning")
         else:
-            self._propose(entries[0].text, keep_key=True)
+            self._propose(entries[0].text, keep_key=True, pdf=pdf)
 
-    def _propose(self, text: str, keep_key: bool = False) -> None:
+    def _propose(self, text: str, keep_key: bool = False, pdf: pdfs.Item | None = None) -> None:
         """A new entry, formatted, for y/e/n. `keep_key`: pasted, so its own key if free."""
         try:
             entry_text = prepare(text, self.lib.keys(), keep_key=keep_key)
@@ -392,13 +477,15 @@ class BiblioApp(App):
             notes.insert(0, f"the key {wanted} is taken: using {entry.key} (e to change it)")
         if dup := self._has_doi(entry.get("doi") or ""):
             notes.insert(0, f"same DOI as {dup}")
+        if pdf is not None:
+            notes.append(f"the PDF {pdf.name} will be linked to it")
         body = Group(entry_view(entry), Text("\n" + "\n".join("● " + n for n in notes), "#e0af68")) \
             if notes else entry_view(entry)
         self.push_screen(
             ConfirmScreen(f"Add {entry.key}" + (f" to {self.lib.path.name}?" if self.lib.several else "?"), body, "yen", {"y": "add", "e": "edit first", "n": "cancel"}),
-            lambda ans: self._add_answer(ans, entry_text))
+            lambda ans: self._add_answer(ans, entry_text, pdf))
 
-    def _add_answer(self, ans: str, entry_text: str) -> None:
+    def _add_answer(self, ans: str, entry_text: str, pdf: pdfs.Item | None = None) -> None:
         if ans == "e":
             new = self._editor(entry_text, parse_entry(entry_text).key) or entry_text
             if parse_entry(new).error:
@@ -410,7 +497,9 @@ class BiblioApp(App):
         key = parse_entry(entry_text).key
         box = self.query_one("#search", Input)
         box.value = ""  # show the new entry at the top (newest first)
-        self._change(self.lib.append, entry_text, about=key, keep=key, done=f"added {key}")
+        if self._change(self.lib.append, entry_text, about=key, keep=key, done=f"added {key}") and pdf is not None:
+            if (entry := self.lib.find(key)) is not None:
+                self.link_item(pdf, entry)
 
     # ------------------------------------------------------------ issues, open, copy
     def action_issues(self) -> None:
@@ -466,9 +555,7 @@ class BiblioApp(App):
             self.notify(f"PDF not found: {pdf.rel} (P to fix the link; O opens the DOI / URL)",
                         severity="warning", markup=False)
         else:
-            system.open_url(str(pdf.path))
-            if pdf.online_only:
-                self.notify("opening it: the cloud copy downloads first", timeout=3)
+            self.open_pdf(pdf.path)
 
     def action_open_web(self) -> None:
         """O: the entry's DOI or URL, even when it has a PDF."""
@@ -548,6 +635,9 @@ class BiblioApp(App):
         self.push_screen(MenuScreen([
             MenuItem("Settings", ",", self.action_settings),
             MenuItem("Check the library for problems", "!", self.action_issues),
+            MenuItem("Link PDFs", "P", self.action_pdfs),
+            *([MenuItem(f"Unlink the PDF of {self.current.key}", "", lambda e=self.current: self._unlink(e))]
+              if self.current is not None and self._has_pdf(self.current) else []),
             MenuItem("Theme", "", self.action_theme),
             MenuItem("Reload", "R", self.action_reload),
             MenuItem("Help", "?", self.action_help),
@@ -585,7 +675,9 @@ class BiblioApp(App):
         self._apply_split()
         if new.files == old.files:
             if new.pdf_dir != old.pdf_dir:
+                self.pdf_review = None
                 self._refresh(self.current.key if self.current else None)
+                self._scan_pdfs()
             self.notify(f"saved {settings.tilde(settings.config_path())}", timeout=2)
             return
         if not self.files_from_config:

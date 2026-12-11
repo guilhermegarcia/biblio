@@ -347,3 +347,140 @@ def test_move_into(tmp_path):
     assert rel == "Phonology/New/Hayes (2009) - T (2).pdf" and (root / rel).exists()
     with pytest.raises(ValueError):
         pdfs.move_into(tmp_path / "x.pdf", root, "../outside", "x.pdf")
+
+
+# ---------------------------------------------------------------- P: the review screen
+
+from biblio.tui.pdfscreen import EntryPicker, PdfScreen  # noqa: E402
+
+KASPAROV = "Chess/Kasparov (2003) - My Great Predecessors.pdf"
+ZSIGA = "Phonology/Zsiga - The Sounds of Language - An Introduction to Phonetics and Phonology.pdf"
+
+
+def review_folder(tmp_path: Path) -> Path:
+    root = tmp_path / "Books"
+    for rel in [HAYES, KASPAROV, "Chess/Polgar (2008) - Chess.pdf", ZSIGA, "Berm.pdf"]:
+        touch(root, rel)
+    return root
+
+
+async def open_review(app, pilot):
+    await app.workers.wait_for_complete()
+    await pilot.pause()
+    await pilot.press("escape", "P")
+    await pilot.pause()
+    await app.workers.wait_for_complete()
+    await pilot.pause()
+    assert isinstance(app.screen, PdfScreen)
+    return app.screen
+
+
+def test_start_notice_and_review_links(bibpath, tmp_path):
+    root = review_folder(tmp_path)
+
+    async def go():
+        app = BiblioApp(Library.open(bibpath), config=Config(pdf_dir=root))
+        async with app.run_test(size=(140, 40)) as pilot:
+            screen = await open_review(app, pilot)
+            assert app.pdf_review.new == 5 and app.pdf_review.count("confident") == 2
+            first = screen.shown[0]
+            assert first.rel in (HAYES, ZSIGA) and first.level == "confident"
+            await pilot.press("y")  # link the first sure one
+            await pilot.pause()
+            assert first.rel not in [i.rel for i in screen.shown]
+            await pilot.press("L", "y")  # and every other sure one
+            await pilot.pause()
+            assert all(i.level != "confident" for i in screen.shown)
+    run(go())
+    links = Library.open(bibpath).pdfs
+    assert links == {"Hayes2009": HAYES, "zsiga2013sounds": ZSIGA}
+    assert bibpath.read_text(encoding="utf-8") == SAMPLE
+
+
+def test_review_ignore_pick_and_go(bibpath, tmp_path):
+    root = review_folder(tmp_path)
+
+    async def go():
+        app = BiblioApp(Library.open(bibpath), config=Config(pdf_dir=root))
+        async with app.run_test(size=(140, 40)) as pilot:
+            screen = await open_review(app, pilot)
+            rels = [i.rel for i in screen.shown]
+            # Berm.pdf has no match: / picks the entry by searching
+            screen.query_one("#pdf-list").highlighted = rels.index("Berm.pdf")
+            await pilot.press("slash")
+            await pilot.pause()
+            assert isinstance(app.screen, EntryPicker)
+            await pilot.press(*"bermudez", "enter")  # one hit: picked at once
+            await pilot.pause()
+            assert app.screen is screen
+            assert app.lib.pdf_of(app.lib.find("Berm2001")) == "Berm.pdf"
+            # X ignores the whole Chess/ folder (asks first)
+            rels = [i.rel for i in screen.shown]
+            screen.query_one("#pdf-list").highlighted = rels.index(KASPAROV)
+            await pilot.press("X", "y")
+            await pilot.pause()
+            assert not any(i.rel.startswith("Chess/") for i in screen.shown)
+            # A shows the rule; x on it offers the folder again
+            await pilot.press("A")
+            await pilot.pause()
+            assert screen.shown[0] == "Chess/"
+            screen.query_one("#pdf-list").highlighted = 0
+            await pilot.press("x")
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            assert any(isinstance(i, pdfs.Item) and i.rel == KASPAROV for i in screen.shown)
+            # g goes to the suggested entry in the list
+            screen.query_one("#pdf-list").highlighted = next(
+                n for n, i in enumerate(screen.shown) if isinstance(i, pdfs.Item) and i.rel == HAYES)
+            await pilot.press("g")
+            await pilot.pause()
+            assert app.screen is app.screen_stack[0] and app.current.key == "Hayes2009"
+    run(go())
+    assert Library.open(bibpath).ignored_pdfs == set()
+
+
+def test_broken_link_found_elsewhere(bibpath, tmp_path):
+    root = review_folder(tmp_path)
+    lib = Library.open(bibpath)
+    lib.link_pdf("Hayes2009", "Old/" + HAYES.split("/")[1])
+
+    async def go():
+        app = BiblioApp(lib, config=Config(pdf_dir=root))
+        async with app.run_test(size=(140, 40)) as pilot:
+            screen = await open_review(app, pilot)
+            gone = screen.shown[0]
+            assert gone.kind == "broken" and gone.found == HAYES
+            await pilot.press("y")
+            await pilot.pause()
+            assert app.lib.pdf_of(app.lib.find("Hayes2009")) == HAYES
+    run(go())
+
+
+def test_menu_unlinks_the_current_pdf(bibpath, pdf_dir):
+    lib = Library.open(bibpath)
+    lib.link_pdf("Hayes2009", HAYES)
+
+    async def go():
+        app = BiblioApp(lib, query="@Hayes2009", config=Config(pdf_dir=pdf_dir))
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            await pilot.press("ctrl+p")
+            await pilot.pause()
+            labels = [i.label for i in app.screen.items]
+            assert "Unlink the PDF of Hayes2009" in labels
+            for _ in range(labels.index("Unlink the PDF of Hayes2009")):
+                await pilot.press("j")
+            await pilot.press("enter")
+            await pilot.pause()
+    run(go())
+    assert Library.open(bibpath).pdfs == {}
+
+
+def test_p_without_a_folder_says_so(bibpath):
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.press("escape", "P")
+            await pilot.pause()
+            assert app.screen is app.screen_stack[0]
+    run(go())

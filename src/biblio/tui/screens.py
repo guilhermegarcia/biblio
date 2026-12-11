@@ -102,10 +102,15 @@ class AddScreen(ModalScreen[str]):
         Binding("ctrl+s", "use_pasted", "Add", priority=True),
     ]
 
+    def __init__(self, value: str = "", title: str = "Add an entry"):
+        super().__init__()
+        self.value = value
+        self.title_ = title
+
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog wide"):
-            yield Static("[b]Add an entry[/b]")
-            yield AddInput(placeholder="a DOI or doi.org link, or paste a BibTeX entry", id="doi")
+            yield Static(Text(self.title_, style="bold"))  # a file name may hold [ ]
+            yield AddInput(self.value, placeholder="a DOI or doi.org link, or paste a BibTeX entry", id="doi")
             yield Static("[b]Enter[/b] fetch the DOI from doi.org · paste BibTeX: you can edit it first\n"
                          "empty [b]Enter[/b]: BibTeX from the clipboard · [b]Esc[/b] cancel",
                          classes="dialog-keys", id="add-keys")
