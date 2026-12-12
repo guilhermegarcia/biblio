@@ -99,7 +99,12 @@ User-facing docs: README.md. This file records decisions and pitfalls.
     session** (user's call, 2026-12-11: "it doesn't make sense to keep seeing things I've already
     okayed"): every scan writes the folder's PDF list to `config.state_dir()`
     (`~/.local/state/biblio/pdfs-seen-<hash of pdf_dir>.txt`, machine-local, not the sidecar);
-    the session's first scan reads the previous one (`app._seen`). Those are `Item.fresh`: first
+    the session's first scan reads the previous one (`app._seen`). **Other machines (2026-12-11):**
+    `Review.foreign` (≥ 10 broken and more broken than linked: a sidecar from another library,
+    e.g. a coauthor's clone) → said once (first scan of that folder here), broken rows only under
+    `f` → gone. `scan` follows linked folders (`followlinks`, real paths visited once: loops stop).
+    Windows (untested, user: "ok if it doesn't work"): drops split with `shlex` non-POSIX (keeps
+    `C:\`), `online_only` also reads `st_file_attributes` (offline, recall on open/data access). Those are `Item.fresh`: first
     in `P`, marked *new*, announced once. No list yet (first run): "N PDFs not linked yet".
     Broken links are announced every start. Tests: conftest points `XDG_STATE_HOME` at tmp.
     `review()` copies the shelf's dicts (it runs while the app writes). `biblio --pdfs` prints

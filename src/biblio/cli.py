@@ -158,5 +158,7 @@ def print_pdfs(lib: Shelf, pdf_dir: Path) -> int:
     print(f"{found.total} PDFs in {config.tilde(pdf_dir)}: {found.linked} linked, {found.ignored} ignored, "
           f"{found.new} to link ({found.count(pdfs.CONFIDENT)} confident, {found.count(pdfs.MAYBE)} maybe, "
           f"{found.count(None)} without a match), {found.copies} copies of linked works, "
-          f"{found.broken} broken links", file=sys.stderr)
+          f"{found.broken} broken links"
+          + (" (most links point to PDFs this folder doesn't have: another library's sidecar?)"
+             if found.foreign else ""), file=sys.stderr)
     return 0

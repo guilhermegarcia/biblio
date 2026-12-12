@@ -865,3 +865,65 @@ def test_s_in_review_searches_crossref_adds_and_links(bibpath, tmp_path, monkeyp
             assert app.lib.pdf_of(app.lib.find("Nelson2025")) == KASPAROV
     run(go())
     assert Library.open(bibpath).pdfs == {"Nelson2025": KASPAROV}
+
+
+# ---------------------------------------------------------------- other machines
+
+def test_windows_drops_keep_backslashes(tmp_path, monkeypatch):
+    odd = tmp_path / "a\\b.pdf"  # a backslash survives only if the text isn't split POSIX-style
+    odd.write_bytes(b"%PDF-1.4\n")
+    monkeypatch.setattr(pdfs.sys, "platform", "win32")
+    assert pdfs.dropped_paths(f'"{odd}"') == [odd]
+    monkeypatch.setattr(pdfs.sys, "platform", "linux")
+    assert pdfs.dropped_paths(str(odd)) is None  # unquoted, POSIX splitting eats it (as before, elsewhere)
+
+
+def test_windows_cloud_files_are_online_only(tmp_path, monkeypatch):
+    p = tmp_path / "x.pdf"
+    p.write_bytes(b"%PDF-1.4\n")
+
+    class St:
+        st_flags = 0
+        st_file_attributes = 0x400000  # FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+    monkeypatch.setattr(pdfs.os, "stat", lambda path: St())
+    assert pdfs.online_only(p)
+    St.st_file_attributes = 0x20  # archive: a local file
+    assert not pdfs.online_only(p)
+
+
+def test_scan_follows_linked_folders_once(tmp_path):
+    root = tmp_path / "Books"
+    touch(root, HAYES)
+    elsewhere = tmp_path / "Papers"
+    touch(elsewhere, "Zsiga (2013) - The Sounds of Language.pdf")
+    (root / "Linked").symlink_to(elsewhere, target_is_directory=True)
+    (elsewhere / "loop").symlink_to(root, target_is_directory=True)  # a loop back to the top
+    rels = [f.rel for f in pdfs.scan(root)]
+    assert sorted(rels) == sorted([HAYES, "Linked/Zsiga (2013) - The Sounds of Language.pdf"])
+
+
+def test_links_from_another_library_are_not_listed(tmp_path):
+    p = tmp_path / "many.bib"
+    p.write_text("\n".join(f"@book{{K{n},\n\tauthor = {{A{n}, B}},\n\ttitle = {{T{n}}},\n\tyear = {{2000}}\n}}\n"
+                           for n in range(14)), encoding="utf-8")
+    root = tmp_path / "Books"
+    touch(root, "mine.pdf")
+    shelf = Shelf.open([p])
+    shelf.link_pdf("K0", "mine.pdf")
+    shelf.link_pdf("K1", "Their folder/1.pdf")
+    found = pdfs.review(shelf, root)
+    assert found.broken == 1 and not found.foreign  # an ordinary broken link
+    for n in range(2, 14):
+        shelf.link_pdf(f"K{n}", f"Their folder/{n}.pdf")
+    found = pdfs.review(shelf, root)
+    assert (found.broken, found.linked, found.foreign) == (13, 1, True)
+
+    async def go():
+        app = BiblioApp(shelf, config=Config(pdf_dir=root))
+        async with app.run_test(size=(140, 40)) as pilot:
+            screen = await open_review(app, pilot)
+            assert not any(isinstance(i, pdfs.Item) and i.kind == "broken" for i in screen.shown)
+            screen.filter = "gone"
+            screen._fill()
+            assert sum(1 for i in screen.shown if i.kind == "broken") == 13  # still there, under f
+    run(go())

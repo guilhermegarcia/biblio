@@ -242,6 +242,14 @@ list of PDFs already seen is kept on this machine only, in `~/.local/state/bibli
 come first in the list; when a file of the same name is elsewhere in the folder, `y`
 relinks it.
 
+**Sharing the `.bib`.** The links live in the sidecar (`references.bib.biblio`), as paths
+relative to the PDF folder, so a synced folder (Dropbox, iCloud, Syncthing) works on every
+machine that points `pdf_dir` at it, wherever it is mounted. A coauthor whose own PDF folder
+is organized differently would find most links pointing nowhere: Biblio then says so once
+("… links in the sidecar point to PDFs this folder doesn't have") instead of listing them
+as gone at every start; `f` → *gone* in `P` still shows them. A folder inside the PDF folder
+may be a link to one elsewhere: it's scanned too.
+
 **Adding papers.** Drop PDF files on Biblio's window: the terminal pastes their paths,
 and Biblio takes them (from the list, the search box or the `a` box). A PDF whose DOI is
 in the library is linked to that entry; a DOI the library doesn't have is fetched from
@@ -251,7 +259,7 @@ for the folder (Tab completes; a new one is created) and proposes a name made fr
 `pdf_name` (below), e.g. `Hayes and Wilson (2008) - A Maximum Entropy Model of
 Phonotactics.pdf`.
 
-**Cloud folders.** In a Dropbox or iCloud folder, many files are online only. Biblio
+**Cloud folders.** In a Dropbox, iCloud or OneDrive folder, many files are online only. Biblio
 never reads them to match or scan: names are enough. `o` opens one (the cloud copy
 downloads first), and `r` asks before downloading one to read its DOI.
 
@@ -295,7 +303,7 @@ macOS and Linux. Windows is untested.
 |---|---|---|
 | clipboard (`Enter`, `y`, `Y`, add from clipboard) | `pbcopy` / `pbpaste` | `wl-copy` / `wl-paste` (Wayland), `xclip` or `xsel` (X11) |
 | `o` (open a PDF, the DOI or URL) | `open` | `xdg-open` |
-| online-only cloud files (PDFs) | detected (never read unless asked) | not detected |
+| online-only cloud files (PDFs) | detected (never read unless asked) | not detected (no common mark; Windows' is read, untested) |
 
 Without a clipboard tool, copying goes through the terminal (OSC 52, supported by
 most modern terminals); adding from the clipboard then needs one of the tools above.

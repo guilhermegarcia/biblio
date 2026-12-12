@@ -117,8 +117,8 @@ class PdfScreen(ModalScreen[str]):
     def _visible(self, item: pdfs.Item) -> bool:
         if self.filter == "copies" or item.copy:
             return self.filter == "copies" and item.copy
-        if self.filter == "all":
-            return True
+        if self.filter == "all":  # links from another library: under f → gone only
+            return not (item.kind == "broken" and self.review is not None and self.review.foreign)
         if self.filter == "gone":
             return item.kind == "broken"
         return item.kind == "new" and item.level == LEVEL_OF[self.filter]
@@ -139,7 +139,8 @@ class PdfScreen(ModalScreen[str]):
         head = (f"[b]PDFs to link[/b] · " + (f"[b #7dcfff]{fresh} new since last time[/] · " if fresh else "")
                 + f"[#9ece6a]{counts[pdfs.CONFIDENT]} sure[/] · "
                 f"[#e0af68]{counts[pdfs.MAYBE]} maybe[/] · {counts[None]} no match"
-                + (f" · [#f7768e]{gone} gone[/]" if gone else "")
+                + ((f" · [dim]{gone} links to PDFs not in this folder (f)[/dim]" if r and r.foreign
+                    else f" · [#f7768e]{gone} gone[/]") if gone else "")
                 + (f" · [dim]{copies} copies of linked works (f)[/dim]" if copies else ""))
         if r:
             n_linked, n_ignored = r.counts_now(self.app.lib.links, self.app.lib.ignored_pdfs)

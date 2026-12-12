@@ -24,6 +24,7 @@ import re
 import shlex
 import shutil
 import stat
+import sys
 import unicodedata
 import urllib.parse
 from collections.abc import Iterable
@@ -37,6 +38,8 @@ from .bibfile import Entry
 from .text import authors, clean, fold, surname
 
 DATALESS = getattr(stat, "SF_DATALESS", 0x40000000)  # macOS: the file's data is in the cloud
+# Windows (OneDrive, Dropbox…): offline, recall on open, recall on data access
+CLOUD_ATTRIBUTES = 0x1000 | 0x40000 | 0x400000
 CONFIDENT, MAYBE = "confident", "maybe"
 
 
@@ -46,12 +49,14 @@ def nfc(s: str) -> str:
 
 
 def online_only(path: Path) -> bool:
-    """True for a cloud file whose data isn't on this machine (macOS); False elsewhere."""
+    """True for a cloud file whose data isn't on this machine (macOS, Windows); False
+    elsewhere (Linux has no common mark for it)."""
     try:
-        flags = getattr(os.stat(path), "st_flags", 0)
+        st = os.stat(path)
     except OSError:
         return False
-    return bool(flags & DATALESS)
+    return bool(getattr(st, "st_flags", 0) & DATALESS
+                or getattr(st, "st_file_attributes", 0) & CLOUD_ATTRIBUTES)
 
 
 @dataclass(frozen=True)
@@ -84,7 +89,13 @@ class PdfFile:
 def scan(root: Path) -> list[PdfFile]:
     """Every PDF under `root` (hidden folders and files skipped). Names only: nothing is read."""
     out = []
-    for folder, dirs, files in os.walk(root):
+    visited = set()  # folders by their real path: a linked folder is scanned once, a loop stops
+    for folder, dirs, files in os.walk(root, followlinks=True):
+        real = os.path.realpath(folder)
+        if real in visited:
+            dirs[:] = []
+            continue
+        visited.add(real)
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         for name in sorted(files):
             if name.startswith(".") or not name.lower().endswith(".pdf"):
@@ -388,6 +399,12 @@ class Review:
     def broken(self) -> int:
         return self.count(None, "broken")
 
+    @property
+    def foreign(self) -> bool:
+        """Most links point to PDFs this folder doesn't have: the sidecar came with the .bib
+        from another library (a coauthor's, another machine's). Not worth listing one by one."""
+        return self.broken >= 10 and self.broken > self.linked
+
 
 ORDER = {CONFIDENT: 0, MAYBE: 1, None: 3}
 
@@ -522,10 +539,13 @@ def doi_in_pdf(path: Path, pages: int = 2) -> str | None:
 def dropped_paths(text: str) -> list[Path] | None:
     """The PDFs a terminal pasted when files were dropped on it (`/a/b\\ c.pdf '/d e.pdf'`,
     or file:// links), or None if the text isn't only existing PDF files."""
-    try:
-        words = shlex.split(text)  # one path per line works too: newlines are spaces here
+    windows = sys.platform == "win32"
+    try:  # one path per line works too: newlines are spaces here
+        words = shlex.split(text, posix=not windows)  # posix mode would eat C:\\'s backslashes
     except ValueError:
         return None
+    if windows:
+        words = [w[1:-1] if len(w) > 1 and w[0] == w[-1] and w[0] in "\"'" else w for w in words]
     paths = []
     for word in words:
         if word.startswith("file://"):

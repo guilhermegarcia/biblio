@@ -286,7 +286,11 @@ class BiblioApp(App):
         elif fresh := found.fresh:
             sure = sum(1 for i in fresh if i.level == pdfs.CONFIDENT)
             parts.append(f"{plural(len(fresh), 'new PDF')}" + (f" ({sure} with a sure match)" if sure else ""))
-        if found.broken:
+        if found.foreign:  # said once, on the first scan of this folder here: then f → gone in P
+            if self._seen is None:
+                parts.append(f"{plural(found.broken, 'link')} in the sidecar point to PDFs this folder "
+                             "doesn't have (another library?)")
+        elif found.broken:
             parts.append(f"{plural(found.broken, 'link')} to a missing PDF")
         if parts:
             self.notify(" · ".join(parts) + " · P to review", timeout=6)
