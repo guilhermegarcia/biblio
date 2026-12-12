@@ -141,8 +141,9 @@ class PdfScreen(ModalScreen[str]):
                 + (f" · [#f7768e]{gone} gone[/]" if gone else "")
                 + (f" · [dim]{copies} copies of linked works (f)[/dim]" if copies else ""))
         if r:
-            head += (f"  [dim]{r.total} PDFs in {tilde(root)}: {r.linked} linked, "
-                     f"{r.ignored} ignored{' (shown)' if self.show_rules else ''}[/dim]")
+            n_linked, n_ignored = r.counts_now(self.app.lib.links, self.app.lib.ignored_pdfs)
+            head += (f"  [dim]{r.total} PDFs in {tilde(root)}: {n_linked} linked, "
+                     f"{n_ignored} ignored{' (shown)' if self.show_rules else ''}[/dim]")
         if self.scanning:
             head += " · [dim]scanning…[/dim]"
         if self.filter != "all":
@@ -189,6 +190,12 @@ class PdfScreen(ModalScreen[str]):
         if s:
             t.append(f"\n      → {describe(s.entry)}", "#7aa2f7")
             t.append(f"\n      {s.reason}", "dim")
+            if s.others:
+                more = f" and {len(s.others) - 3} more" if len(s.others) > 3 else ""
+                t.append(f"\n      also fits {', '.join(s.others[:3])}{more}: y takes the one above, / picks another",
+                         "#e0af68")
+            if s.twin:
+                t.append(f"\n      {s.twin} fits this entry too: link one, the other becomes a copy", "#e0af68")
         elif x.doi:
             t.append(f"\n      DOI {x.doi} in the PDF, not in the library: a adds it", "#7aa2f7")
         else:

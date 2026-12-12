@@ -153,7 +153,7 @@ def print_pdfs(lib: Shelf, pdf_dir: Path) -> int:
         else:
             level = "copy" if item.copy else s.level if s else "none"
             print(f"{level}\t{item.rel}\t{s.entry.key if s else ''}\t"
-                  + (f"{s.score}\t{s.reason}" if s else ""))
+                  + (f"{s.score}\t" + "; ".join(filter(None, (s.reason, pdfs.ambiguity(s)))) if s else ""))
     sys.stdout.flush()
     print(f"{found.total} PDFs in {config.tilde(pdf_dir)}: {found.linked} linked, {found.ignored} ignored, "
           f"{found.new} to link ({found.count(pdfs.CONFIDENT)} confident, {found.count(pdfs.MAYBE)} maybe, "

@@ -76,6 +76,12 @@ User-facing docs: README.md. This file records decisions and pitfalls.
     Then (user, 2026-12-11: "the maybes are clearly sure"): first author + title == 100 with the
     year off ≤ 30 is sure ("another edition?"); never a prefix (95): Labov *Principles… Volume 3*
     would match the 1994 vol. 1. `Suggestion.base` keeps the level before the one-per-entry rule.
+    An entry of the file's own year beats another edition and doesn't count as a rival
+    (Goldsmith 2011 → `goldsmith2011handbook`, not `Goldsmith1995`); two entries of the same
+    year do (often bib duplicates). **Ambiguity is named, not hinted (user, 2026-12-11: "a bit
+    cryptic"):** rival keys are `Suggestion.others`, the other PDF of the same entry `twin` (its
+    path when the names are equal); `P` shows each on its own line with what to do, `--pdfs`
+    through `pdfs.ambiguity`. The header's linked/ignored counts are live (`Review.counts_now`).
   - **Copies (user's call, 2026-12-11):** one PDF per entry. A sure match (`base`) for an entry
     that already has a PDF (that exists) is a *copy* (`Item.copy`; recomputed in `_open_items`
     on every refresh, so a twin turns into a copy the moment one is linked): hidden in `P`,

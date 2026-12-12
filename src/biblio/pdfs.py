@@ -179,6 +179,7 @@ class Suggestion:
     level: str  # CONFIDENT or MAYBE
     reason: str
     others: list[str] = field(default_factory=list)  # other keys that matched about as well
+    twin: str = ""  # another PDF (its name) with a sure match for the same entry
     base: str = ""  # the level from the name alone, before the one-PDF-per-entry rule demoted it
 
     def __post_init__(self) -> None:
@@ -254,11 +255,15 @@ class Matcher:
         ranked = [r for r in ranked if r[0] < 2]
         if not ranked:
             return None
-        ranked.sort(key=lambda r: (r[0], -r[1]))
+        off = lambda r: self.known[r[3]].year != info.year  # another edition, or no year in the name
+        ranked.sort(key=lambda r: (r[0], -r[1], off(r)))
         level, score, reason, i = ranked[0]
-        others = [self.known[j].entry.key for lv, sc, _, j in ranked[1:] if lv == level and sc >= score - 3]
+        # Another edition doesn't compete with the edition of the file's year: Goldsmith (2011) is
+        # goldsmith2011handbook, not Goldsmith1995. Two entries of the same year do (duplicates?).
+        others = [self.known[r[3]].entry.key for r in ranked[1:]
+                  if r[0] == level and r[1] >= score - 3 and off(r) == off(ranked[0])]
         if others and level == 0:
-            level, reason = 1, reason + "; others match as well"
+            level = 1  # which one is meant: the user says (the UI lists `others`)
         return Suggestion(self.known[i].entry, score, CONFIDENT if level == 0 else MAYBE, reason, others)
 
     @staticmethod
@@ -352,6 +357,15 @@ class Review:
     linked: int = 0
     ignored: int = 0
     rules: dict[str, int] = field(default_factory=dict)  # each ignore rule → PDFs it hides now
+    rels: list[str] = field(default_factory=list)  # every PDF in the folder, for live counts
+
+    def counts_now(self, links: dict, ignored) -> tuple[int, int]:
+        """(linked, ignored) among the scanned PDFs as the shelf stands now. `linked` and
+        `ignored` are as of the scan: links and ignore rules made since don't change them."""
+        linked = {nfc(rel) for rel, (e, _) in links.items() if e is not None}
+        n_linked = sum(1 for rel in self.rels if rel in linked)
+        n_ignored = sum(1 for rel in self.rels if rel not in linked and is_ignored(rel, ignored))
+        return n_linked, n_ignored
 
     def count(self, level: str | None, kind: str = "new") -> int:
         """New PDFs at `level` (copies of linked works aside), or broken links."""
@@ -418,7 +432,7 @@ def review(shelf, root: Path, files: list[PdfFile] | None = None, seen: set[str]
         item.copy = bool(s and s.base == CONFIDENT and (s.entry.source, s.entry.key) in linked_keys)
     items.sort(key=lambda i: (i.kind != "broken", not i.fresh, ORDER[i.level],
                               -(i.suggestion.score if i.suggestion else 0), i.rel.lower()))
-    return Review(items, len(files), n_linked, n_ignored, rules)
+    return Review(items, len(files), n_linked, n_ignored, rules, [f.rel for f in files])
 
 
 def _one_pdf_per_entry(items: list[Item], linked: set) -> None:
@@ -434,9 +448,9 @@ def _one_pdf_per_entry(items: list[Item], linked: set) -> None:
             s.level, s.reason = MAYBE, s.reason + "; the entry already has a PDF"
         elif ident in best:
             other = best[ident]
-            loser = item if other.suggestion.score >= s.score else other
+            loser, winner = (item, other) if other.suggestion.score >= s.score else (other, item)
             loser.suggestion.level = MAYBE
-            loser.suggestion.reason += "; another PDF matches this entry too"
+            loser.suggestion.twin = winner.rel if winner.name == loser.name else winner.name
             if loser is other:
                 best[ident] = item
         else:
@@ -553,3 +567,14 @@ def move_into(src: Path, root: Path, folder: str, name: str) -> str:
         n += 1
     shutil.move(src, dest)
     return nfc(dest.relative_to(root.resolve()).as_posix())
+
+
+def ambiguity(s: Suggestion) -> str:
+    """What else fits, for a person to choose: other entries, or another PDF of this entry."""
+    notes = []
+    if s.others:
+        more = f" and {len(s.others) - 3} more" if len(s.others) > 3 else ""
+        notes.append("also fits " + ", ".join(s.others[:3]) + more)
+    if s.twin:
+        notes.append(f"{s.twin} fits this entry too")
+    return "; ".join(notes)

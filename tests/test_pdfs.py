@@ -722,3 +722,57 @@ def test_start_notice_counts_only_pdfs_added_since_last_time(bibpath, tmp_path):
     touch(root, "Phonology/Bermúdez-Otero (2001) - Underlyingly Nonmoraic Coda Consonants.pdf")
     assert asyncio.run(start()) == ["1 new PDF (1 with a sure match) · P to review"]
     assert asyncio.run(start()) == []  # said once; it stays in P until linked or ignored
+
+
+EDITIONS = """
+@book{Goldsmith1995,
+	author       = {Goldsmith, John},
+	title        = {The Handbook of Phonological Theory},
+	year         = {1995}
+}
+
+@book{goldsmith2011handbook,
+	author       = {Goldsmith, John and Riggle, Jason and Yu, Alan},
+	title        = {The Handbook of Phonological Theory},
+	year         = {2011}
+}
+
+@book{kager99,
+	author       = {Kager, René},
+	title        = {Optimality Theory},
+	year         = {1999}
+}
+
+@book{kager1999optimality,
+	author       = {Kager, René},
+	title        = {Optimality Theory},
+	year         = {1999}
+}
+"""
+
+
+def test_the_edition_of_the_files_year_wins_and_ties_are_named(tmp_path):
+    p = tmp_path / "ed.bib"
+    p.write_text(EDITIONS, encoding="utf-8")
+    m = pdfs.Matcher(Shelf.open([p]).entries)
+    s = m.suggest("Goldsmith et al. (2011) - The Handbook of Phonological Theory.pdf")
+    assert (s.entry.key, s.level, s.others) == ("goldsmith2011handbook", "confident", [])  # not 1995's
+    s = m.suggest("Kager (1999) - Optimality Theory.pdf")  # two entries, same year: duplicates?
+    assert s.level == "maybe" and {s.entry.key, *s.others} == {"kager99", "kager1999optimality"}
+    assert "also fits" in pdfs.ambiguity(s)
+
+
+def test_twins_name_each_other_and_counts_follow_links(more, tmp_path):
+    root = tmp_path / "pdfs"
+    favorite = "Favorites/" + HAYES.split("/")[1]
+    for rel in [HAYES, favorite]:
+        touch(root, rel)
+    found = pdfs.review(more, root)
+    loser = next(i for i in found.items if i.level == "maybe")
+    winner = next(i for i in found.items if i.level == "confident")
+    assert loser.suggestion.twin == winner.rel  # same name, other folder: the path tells them apart
+    assert found.counts_now(more.links, more.ignored_pdfs) == (0, 0)
+    more.link_pdf("Hayes2009", winner.rel)
+    more.ignore_pdf(loser.rel)
+    assert found.counts_now(more.links, more.ignored_pdfs) == (1, 1)  # as of now, not of the scan
+    assert (found.linked, found.ignored) == (0, 0)
