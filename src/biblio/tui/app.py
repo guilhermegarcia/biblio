@@ -14,6 +14,7 @@ from textual import events, on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.css.query import NoMatches
 from textual.timer import Timer
 from textual.widgets import Footer, Input, OptionList, Static
 from textual.widgets.option_list import Option
@@ -162,7 +163,10 @@ class BiblioApp(App):
 
     def show_hits(self, hits: list[Entry], keep: str | None = None) -> None:
         self.hits = hits
-        results = self.query_one("#results", OptionList)
+        try:
+            results = self.query_one("#results", OptionList)
+        except NoMatches:  # the debounce timer fired while the list isn't there (start, exit)
+            return
         results.set_options(self._option(e) for e in hits[:SHOWN])
         total = len(self.lib.entries)
         n = len(hits)
