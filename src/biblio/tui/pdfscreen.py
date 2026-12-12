@@ -17,7 +17,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
-from .. import pdfs
+from .. import doi, pdfs
 from ..bibfile import Entry
 from ..config import tilde
 from ..search import search
@@ -46,6 +46,7 @@ class PdfScreen(ModalScreen[str]):
         Binding("a", "add", "New entry"),
         Binding("o", "open", "Open"),
         Binding("r", "read", "Read the DOI"),
+        Binding("s", "crossref", "Search Crossref"),
         Binding("x", "ignore", "Ignore"),
         Binding("X", "ignore_folder", "Ignore folder"),
         Binding("L", "link_all", "Link all sure"),
@@ -69,7 +70,7 @@ class PdfScreen(ModalScreen[str]):
             yield Static(id="pdf-head")
             yield OptionList(id="pdf-list")
             yield Static("[b]y[/b]/[b]Enter[/b] link · [b]/[/b] another entry · [b]a[/b] new entry (DOI, BibTeX) · "
-                         "[b]o[/b] open the PDF · [b]r[/b] read its DOI · [b]x[/b] ignore · [b]X[/b] ignore its folder · "
+                         "[b]s[/b] search Crossref · [b]o[/b] open the PDF · [b]r[/b] read its DOI · [b]x[/b] ignore · [b]X[/b] ignore its folder · "
                          "[b]L[/b] link all sure · [b]f[/b] filter · [b]A[/b] ignored · [b]g[/b] go to entry · "
                          "[b]Esc[/b] close", classes="dialog-keys")
 
@@ -199,8 +200,8 @@ class PdfScreen(ModalScreen[str]):
         elif x.doi:
             t.append(f"\n      DOI {x.doi} in the PDF, not in the library: a adds it", "#7aa2f7")
         else:
-            t.append("\n      no match: / picks an entry, a adds one (DOI or BibTeX), r reads the PDF for a DOI, "
-                     "x ignores it", "dim")
+            t.append("\n      no match: / picks an entry, s searches Crossref, a adds one (DOI or BibTeX), "
+                     "r reads the PDF for a DOI, x ignores it", "dim")
         if x.doi and s:
             t.append(f" · DOI {x.doi}", "dim")
         if x.orphan_of:
@@ -258,6 +259,18 @@ class PdfScreen(ModalScreen[str]):
         x = self._current()
         if isinstance(x, pdfs.Item) and x.kind == "new":
             self.app.add_for_pdf(x)
+
+    def action_crossref(self) -> None:
+        """s: search Crossref for this PDF (authors, year, title from its name); the work
+        picked is added from its DOI, as with a, and the PDF linked to it."""
+        x = self._current()
+        if not isinstance(x, pdfs.Item) or x.kind != "new":
+            return
+
+        def picked(found: str | None) -> None:
+            if found:
+                self.app._add_from(found, x)  # a DOI already in the library: just links it
+        self.app.push_screen(CrossrefPicker(x.name), picked)
 
     def action_open(self) -> None:
         x = self._current()
@@ -446,6 +459,101 @@ class EntryPicker(ModalScreen[Entry | None]):
     def action_move(self, delta: int) -> None:
         if isinstance(self.focused, OptionList):
             ol = self.query_one("#pick-list", OptionList)
+            (ol.action_cursor_down if delta > 0 else ol.action_cursor_up)()
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class CrossrefPicker(ModalScreen[str | None]):
+    """Search Crossref for a PDF's work and pick it: dismisses with its DOI, or None (Esc).
+    The query starts as the file name gives it (editable: Enter searches again). Hits that
+    agree with the name (first author, year, title) are marked ✓ and come first."""
+
+    BINDINGS = [
+        Binding("escape", "cancel", "Cancel"),
+        Binding("j", "move(1)", "Down", show=False),
+        Binding("k", "move(-1)", "Up", show=False),
+    ]
+
+    def __init__(self, name: str):
+        super().__init__()
+        self.pdf_name = name
+        self.hits: list[doi.Hit] = []
+        self.asked = 0  # the latest search: an older answer arriving late is dropped
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog wide picker"):
+            yield Static(Text(f"Crossref: {self.pdf_name}", style="bold"))
+            yield Input(pdfs.crossref_query(self.pdf_name), placeholder="authors, year, title…", id="cr-query")
+            yield Static("", id="cr-status", classes="dialog-keys")
+            yield OptionList(id="cr-list")
+            yield Static("[b]Enter[/b] in the box searches · [b]↓[/b] to the list · [b]Enter[/b] adds the work "
+                         "and links the PDF · [b]Esc[/b] cancel", classes="dialog-keys")
+
+    def on_mount(self) -> None:
+        self.query_one("#cr-query", Input).focus()
+        self._search(self.query_one("#cr-query", Input).value)
+
+    @on(Input.Submitted, "#cr-query")
+    def _submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        self._search(event.value)
+
+    def _search(self, query: str) -> None:
+        if not query.strip():
+            return
+        self.asked += 1
+        asked = self.asked
+        self.query_one("#cr-status", Static).update("searching Crossref…")
+        self.run_worker(lambda: self._in_thread(query, asked), thread=True, group="crossref")
+
+    def _in_thread(self, query: str, asked: int) -> None:
+        try:
+            hits, error = doi.search(query), ""
+        except LookupError as e:
+            hits, error = [], str(e)
+        self.app.call_from_thread(self._show, hits, error, asked)
+
+    def _show(self, hits: list[doi.Hit], error: str, asked: int) -> None:
+        if asked != self.asked:
+            return
+        self.hits = pdfs.rank_hits(self.pdf_name, hits)
+        fits = [pdfs.hit_fits(self.pdf_name, h) for h in self.hits]
+        status = error or (f"{len(self.hits)} works · ✓ agrees with the file name" if any(fits)
+                           else f"{len(self.hits)} works, none clearly this file: edit the search?"
+                           if self.hits else "nothing found: edit the search, or Esc and a (BibTeX)")
+        self.query_one("#cr-status", Static).update(Text(status))
+        ol = self.query_one("#cr-list", OptionList)
+        ol.set_options(Option(self._row(h, ok)) for h, ok in zip(self.hits, fits))
+        if self.hits:
+            ol.highlighted = 0
+            if fits[0]:
+                ol.focus()
+
+    @staticmethod
+    def _row(h: doi.Hit, ok: bool) -> Text:
+        t = Text(no_wrap=True, overflow="ellipsis")
+        t.append("✓ " if ok else "  ", "#9ece6a")
+        who = (h.authors[0] + (" et al." if len(h.authors) > 2 else f" and {h.authors[1]}"
+                               if len(h.authors) == 2 else "")) if h.authors else "?"
+        t.append(f"{who} ({h.year or 'n.d.'}) · ")
+        t.append(h.title, "bold")
+        t.append(f"\n    {' · '.join(filter(None, [h.container, h.kind.replace('-', ' '), h.doi]))}", "dim")
+        return t
+
+    def on_key(self, event) -> None:
+        if event.key == "down" and isinstance(self.focused, Input) and self.hits:
+            self.query_one("#cr-list").focus()
+            event.stop()
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        event.stop()
+        self.dismiss(self.hits[event.option_index].doi)
+
+    def action_move(self, delta: int) -> None:
+        if isinstance(self.focused, OptionList):
+            ol = self.query_one("#cr-list", OptionList)
             (ol.action_cursor_down if delta > 0 else ol.action_cursor_up)()
 
     def action_cancel(self) -> None:

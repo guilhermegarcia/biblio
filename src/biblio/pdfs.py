@@ -457,6 +457,42 @@ def _one_pdf_per_entry(items: list[Item], linked: set) -> None:
             best[ident] = item
 
 
+# ---------------------------------------------------------------- searching Crossref (s in P)
+
+def crossref_query(name: str) -> str:
+    """What to ask Crossref for a PDF: its authors, year and title, from the file name."""
+    info = parse_name(name)
+    words = [*info.surnames, info.year or "", info.title or ""]
+    query = " ".join(w for w in words if w)
+    return query or info.stem
+
+
+def rank_hits(name: str, hits: list) -> list:
+    """Crossref's hits (doi.Hit) for the PDF `name`, best first: the title as the file gives
+    it, then the year, then the first author; Crossref's order breaks ties (a chapter of a
+    handbook often comes before the handbook)."""
+    info = parse_name(name)
+    lead = {squash(info.surnames[0]), squash(info.surnames[0].split()[-1])} if info.surnames else set()
+
+    def score(i_hit):
+        i, h = i_hit
+        title = _title_score(info.title, norm(h.title)) if info.title else 0
+        same_year = bool(info.year) and h.year == info.year
+        first = bool(lead) and bool(h.authors) and squash(h.authors[0]) in lead
+        return (-title, not same_year, not first, i)
+    return [h for _, h in sorted(enumerate(hits), key=score)]
+
+
+def hit_fits(name: str, hit) -> bool:
+    """A hit that agrees with the file name: first author, year and title (as for sure matches)."""
+    info = parse_name(name)
+    if not (info.surnames and info.title and hit.authors):
+        return False
+    lead = {squash(info.surnames[0]), squash(info.surnames[0].split()[-1])}
+    return (squash(hit.authors[0]) in lead and (not info.year or hit.year == info.year)
+            and _title_score(info.title, norm(hit.title)) >= 85)
+
+
 # ---------------------------------------------------------------- reading a PDF, dropped files
 
 def doi_in_pdf(path: Path, pages: int = 2) -> str | None:

@@ -224,6 +224,7 @@ its header, and shown with `f`. `y` on a copy links that one instead.
 | `y` `Enter` | link the PDF to the suggested entry (no suggestion: search for one) |
 | `/` | link it to another entry (search) |
 | `a` | add a new entry for it (DOI or BibTeX), and link the PDF to it |
+| `s` | search Crossref for it (authors, year and title from the file name; editable), pick the work: it's added from its DOI and the PDF linked to it |
 | `o` | open the PDF |
 | `r` | read the PDF for its DOI (asks first if the file is online only) |
 | `x` | ignore this PDF (it won't be offered again) |
@@ -261,8 +262,9 @@ usually with a sure match to the renamed entry.
 
 ## Network
 
-Only adding by DOI goes online (to doi.org, which answers with BibTeX). Search,
-checks, PDF matching and writes are all local.
+Only two things go online: adding by DOI (doi.org, which answers with BibTeX) and `s`
+in `P`, which sends the search shown in its box (authors, year and title from the PDF's
+file name) to Crossref. Search, checks, PDF matching and writes are all local.
 
 ## Configuration
 

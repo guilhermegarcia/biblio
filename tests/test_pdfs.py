@@ -352,7 +352,7 @@ def test_move_into(tmp_path):
 
 # ---------------------------------------------------------------- P: the review screen
 
-from biblio.tui.pdfscreen import EntryPicker, PdfScreen  # noqa: E402
+from biblio.tui.pdfscreen import CrossrefPicker, EntryPicker, PdfScreen  # noqa: E402
 
 KASPAROV = "Chess/Kasparov (2003) - My Great Predecessors.pdf"
 ZSIGA = "Phonology/Zsiga - The Sounds of Language - An Introduction to Phonetics and Phonology.pdf"
@@ -776,3 +776,80 @@ def test_twins_name_each_other_and_counts_follow_links(more, tmp_path):
     more.ignore_pdf(loser.rel)
     assert found.counts_now(more.links, more.ignored_pdfs) == (1, 1)  # as of now, not of the scan
     assert (found.linked, found.ignored) == (0, 0)
+
+
+# ---------------------------------------------------------------- Crossref (s in P)
+
+GOLDSMITH = "Goldsmith et al. (2011) - The Handbook of Phonological Theory (2nd ed.).pdf"
+HANDBOOK = doi.Hit("10.1002/9781444343069", "The Handbook of Phonological Theory",
+                   ["Goldsmith", "Riggle", "Yu"], "2011", "", "edited-book")
+CHAPTER = doi.Hit("10.1002/9781444343069.ch6", "The Syllable", ["Goldsmith"], "2011",
+                  "The Handbook of Phonological Theory", "book-chapter")
+
+
+def test_crossref_query_and_ranking():
+    assert pdfs.crossref_query(GOLDSMITH) == "goldsmith 2011 the handbook of phonological theory"
+    assert pdfs.crossref_query("scan0042.pdf") == "scan0042"
+    assert pdfs.rank_hits(GOLDSMITH, [CHAPTER, HANDBOOK]) == [HANDBOOK, CHAPTER]  # the book, not a chapter
+    assert pdfs.hit_fits(GOLDSMITH, HANDBOOK) and not pdfs.hit_fits(GOLDSMITH, CHAPTER)
+
+
+def test_crossref_search_reads_the_answer(monkeypatch):
+    import json as json_
+    sent = {}
+    answer = {"message": {"items": [
+        {"DOI": "10.1002/9781444343069", "title": ["The Handbook of  Phonological Theory"],
+         "editor": [{"family": "Goldsmith"}, {"family": "Riggle"}], "issued": {"date-parts": [[2011, 4]]},
+         "type": "edited-book"},
+        {"title": ["no DOI: skipped"]},
+        {"DOI": "10.1/x", "title": ["Words"], "subtitle": ["A study"], "author": [{"name": "Some Group"}],
+         "issued": {"date-parts": [[None]]}, "container-title": ["J"], "type": "journal-article"},
+    ]}}
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake(req, timeout):
+        sent["url"] = req.full_url
+        return Resp(json_.dumps(answer).encode())
+    monkeypatch.setattr(doi.urllib.request, "urlopen", fake)
+    hits = doi.search("goldsmith 2011 handbook")
+    assert "query.bibliographic=goldsmith+2011+handbook" in sent["url"]
+    assert hits == [doi.Hit("10.1002/9781444343069", "The Handbook of Phonological Theory",
+                            ["Goldsmith", "Riggle"], "2011", "", "edited-book"),
+                    doi.Hit("10.1/x", "Words: A study", ["Some Group"], "", "J", "journal-article")]
+
+
+def test_s_in_review_searches_crossref_adds_and_links(bibpath, tmp_path, monkeypatch):
+    from test_tui import CROSSREF  # Nelson2025's BibTeX, as doi.org gives it
+    root = review_folder(tmp_path)
+    asked = []
+    hit = doi.Hit("10.1017/S0952675725100055", "My Great Predecessors", ["Kasparov"], "2003", "", "book")
+    monkeypatch.setattr(doi, "search", lambda q: asked.append(q) or [hit])
+    monkeypatch.setattr(doi, "fetch", lambda d: CROSSREF)
+
+    async def go():
+        app = BiblioApp(Library.open(bibpath), config=Config(pdf_dir=root))
+        async with app.run_test(size=(140, 40)) as pilot:
+            screen = await open_review(app, pilot)
+            rels = [i.rel for i in screen.shown]
+            screen.query_one("#pdf-list").highlighted = rels.index(KASPAROV)
+            await pilot.press("s")
+            await pilot.pause()
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            assert isinstance(app.screen, CrossrefPicker) and asked == ["kasparov 2003 my great predecessors"]
+            await pilot.press("enter")  # the hit fits the name: the list has the focus
+            await pilot.pause()
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            assert isinstance(app.screen, ConfirmScreen)  # "Add Nelson2025?"
+            await pilot.press("y")
+            await pilot.pause()
+            assert app.lib.pdf_of(app.lib.find("Nelson2025")) == KASPAROV
+    run(go())
+    assert Library.open(bibpath).pdfs == {"Nelson2025": KASPAROV}

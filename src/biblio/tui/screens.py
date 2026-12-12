@@ -362,6 +362,7 @@ PDF_KEYS = _table("PDFs to link (P)", (), [("", [
     ("y  Enter", "link to the suggestion"),
     ("/", "link to another entry"),
     ("a", "add a new entry, link it"),
+    ("s", "search Crossref, add, link"),
     ("o  r", "open the PDF · read its DOI"),
     ("x  X", "ignore it · its whole folder"),
     ("L", "link every sure match"),

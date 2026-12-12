@@ -116,6 +116,14 @@ User-facing docs: README.md. This file records decisions and pitfalls.
   year + title ratio ≥ 95 between sorted neighbours, stray text on line 1).
 - `search.py`: `index()` once per load/write (~80 ms for 6k), `search()` 1–6 ms.
 - `pdfs.py`: see *PDFs* above. Dependencies: rapidfuzz, textual, pypdf (pure Python).
+- **Crossref search (user's call, 2026-12-11):** `s` in `P` (`CrossrefPicker`) asks
+  `api.crossref.org/works?query.bibliographic=` with the file name's surnames, year and title
+  (`pdfs.crossref_query`; editable, Enter searches again). Hits re-ranked locally
+  (`pdfs.rank_hits`: title, then year, then first author; Crossref put a handbook's chapters
+  above the handbook); ✓ = `hit_fits` (as a sure match). The pick goes through `_add_from(doi, item)`:
+  fetched from doi.org, proposed (y/e/n), PDF linked; a DOI already in the library just links.
+  Only the query is sent; User-Agent `biblio/<version>`, no mailto (no personal data).
+  Second thing that goes online, after adding by DOI (README *Network*).
 - `doi.py`: `https://doi.org/<doi>` with `Accept: application/x-bibtex`; `format.prepare`
   drops `month`, `issn`, a `url` that is only the DOI, abstract and similar crossref noise.
 - `tui/view.py` (user's call, 2026-12-07): the right panel is never the raw BibTeX. It is a
