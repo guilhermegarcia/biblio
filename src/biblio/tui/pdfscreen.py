@@ -421,7 +421,7 @@ class EntryPicker(ModalScreen[Entry | None]):
             yield Static(Text(self.title_, style="bold"))  # a file name may hold [ ]
             yield Input(self.start, placeholder="search… (same syntax as /)", id="pick-query")
             yield OptionList(id="pick-list")
-            yield Static("type to search · [b]↓[/b] or [b]Enter[/b] to the list · [b]Enter[/b] picks · "
+            yield Static("type to search · [b]↓[/b] or [b]Enter[/b] to the list, [b]↑[/b] or [b]/[/b] back · [b]Enter[/b] picks · "
                          "[b]Esc[/b] cancel", classes="dialog-keys")
 
     def on_mount(self) -> None:
@@ -444,6 +444,13 @@ class EntryPicker(ModalScreen[Entry | None]):
         if event.key == "down" and isinstance(self.focused, Input):
             self.query_one("#pick-list").focus()
             event.stop()
+        elif isinstance(self.focused, OptionList) and (
+                event.key == "slash" or event.key in ("up", "k") and not self.focused.highlighted):
+            box = self.query_one("#pick-query", Input)
+            box.focus()  # back to the search: ↑ on the first row, or /
+            box.call_after_refresh(box.action_end)  # to edit it: focus selects it all
+            event.stop()
+            event.prevent_default()
 
     def _fill(self, query: str) -> None:
         self.hits = search(self.rows, query)[:self.SHOWN]
@@ -488,7 +495,7 @@ class CrossrefPicker(ModalScreen[str | None]):
             yield Input(pdfs.crossref_query(self.pdf_name), placeholder="authors, year, title…", id="cr-query")
             yield Static("", id="cr-status", classes="dialog-keys")
             yield OptionList(id="cr-list")
-            yield Static("[b]Enter[/b] in the box searches · [b]↓[/b] to the list · [b]Enter[/b] adds the work "
+            yield Static("[b]Enter[/b] in the box searches · [b]↓[/b] to the list, [b]↑[/b] or [b]/[/b] back · [b]Enter[/b] adds the work "
                          "and links the PDF · [b]Esc[/b] cancel", classes="dialog-keys")
 
     def on_mount(self) -> None:
@@ -546,6 +553,13 @@ class CrossrefPicker(ModalScreen[str | None]):
         if event.key == "down" and isinstance(self.focused, Input) and self.hits:
             self.query_one("#cr-list").focus()
             event.stop()
+        elif isinstance(self.focused, OptionList) and (
+                event.key == "slash" or event.key in ("up", "k") and not self.focused.highlighted):
+            box = self.query_one("#cr-query", Input)
+            box.focus()  # back to the search: ↑ on the first row, or /
+            box.call_after_refresh(box.action_end)  # to edit it: focus selects it all
+            event.stop()
+            event.prevent_default()
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()

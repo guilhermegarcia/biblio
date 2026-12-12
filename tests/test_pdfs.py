@@ -490,6 +490,7 @@ def test_p_without_a_folder_says_so(bibpath):
 # ---------------------------------------------------------------- DOIs in PDFs, dropped files
 
 from textual import events  # noqa: E402
+from textual.widgets import Input, OptionList  # noqa: E402
 
 from biblio import doi  # noqa: E402
 from biblio.tui.pdfscreen import MoveScreen  # noqa: E402
@@ -843,7 +844,18 @@ def test_s_in_review_searches_crossref_adds_and_links(bibpath, tmp_path, monkeyp
             await app.workers.wait_for_complete()
             await pilot.pause()
             assert isinstance(app.screen, CrossrefPicker) and asked == ["kasparov 2003 my great predecessors"]
-            await pilot.press("enter")  # the hit fits the name: the list has the focus
+            picker = app.screen
+            assert isinstance(picker.focused, OptionList)  # the hit fits the name: the list has the focus
+            await pilot.press("up")  # on the first row: back to the search box
+            assert isinstance(picker.focused, Input)
+            await pilot.press(*" chess", "enter")  # edit the search, ask again
+            await pilot.pause()
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            assert asked[-1] == "kasparov 2003 my great predecessors chess"
+            await pilot.press("down", "slash")  # / also goes back
+            assert isinstance(picker.focused, Input)
+            await pilot.press("down", "enter")
             await pilot.pause()
             await app.workers.wait_for_complete()
             await pilot.pause()
