@@ -4,7 +4,7 @@
 
     files = ["~/papers/references.bib", "~/papers/extra.bib"]   # searched together; new entries go to the first
     cite = '\\cite{{key}}'   # what Enter copies; {key} is the entry's key (default @{key})
-    theme = "tokyo-night"    # chosen with Ctrl-p → Theme; saved automatically
+    theme = "catppuccin-mocha"    # chosen with Ctrl-p → Theme; saved automatically
     split = "vertical"       # the entry on the right; "horizontal": below the list
     pdf_dir = "~/papers"     # PDFs linked to entries (o opens one, P links new ones)
     pdf_name = "{authors} ({year}) - {title}"   # the name a PDF moved into pdf_dir gets
@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_CITE = "@{key}"
-DEFAULT_THEME = "tokyo-night"  # Textual's port of tokyonight
+DEFAULT_THEME = "catppuccin-mocha"  # Textual's port of Catppuccin (Mocha flavor)
 SPLITS = {"vertical": "entry on the right", "horizontal": "entry below the list"}
 # {authors}: Hayes · Hayes and Wilson · Nasukawa et al.; also {year}, {title}, {key}.
 DEFAULT_PDF_NAME = "{authors} ({year}) - {title}"

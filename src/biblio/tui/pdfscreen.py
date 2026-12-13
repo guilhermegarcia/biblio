@@ -25,7 +25,7 @@ from ..text import clean, first_author
 from .screens import ConfirmScreen
 from .settings import PathInput, PathSuggester
 
-LABEL = {pdfs.CONFIDENT: ("sure ", "#9ece6a"), pdfs.MAYBE: ("maybe", "#e0af68"), None: ("  –  ", "dim")}
+LABEL = {pdfs.CONFIDENT: ("sure ", "#a6e3a1"), pdfs.MAYBE: ("maybe", "#f9e2af"), None: ("  –  ", "dim")}
 FILTERS = ["all", "sure", "maybe", "no match", "gone", "copies"]
 LEVEL_OF = {"sure": pdfs.CONFIDENT, "maybe": pdfs.MAYBE, "no match": None}
 
@@ -136,11 +136,11 @@ class PdfScreen(ModalScreen[str]):
         gone = sum(1 for i in items if i.kind == "broken")
         r = self.review
         root = self.app.config.pdf_dir
-        head = (f"[b]PDFs to link[/b] · " + (f"[b #7dcfff]{fresh} new since last time[/] · " if fresh else "")
-                + f"[#9ece6a]{counts[pdfs.CONFIDENT]} sure[/] · "
-                f"[#e0af68]{counts[pdfs.MAYBE]} maybe[/] · {counts[None]} no match"
+        head = (f"[b]PDFs to link[/b] · " + (f"[b #89dceb]{fresh} new since last time[/] · " if fresh else "")
+                + f"[#a6e3a1]{counts[pdfs.CONFIDENT]} sure[/] · "
+                f"[#f9e2af]{counts[pdfs.MAYBE]} maybe[/] · {counts[None]} no match"
                 + ((f" · [dim]{gone} links to PDFs not in this folder (f)[/dim]" if r and r.foreign
-                    else f" · [#f7768e]{gone} gone[/]") if gone else "")
+                    else f" · [#f38ba8]{gone} gone[/]") if gone else "")
                 + (f" · [dim]{copies} copies of linked works (f)[/dim]" if copies else ""))
         if r:
             n_linked, n_ignored = r.counts_now(self.app.lib.links, self.app.lib.ignored_pdfs)
@@ -168,10 +168,10 @@ class PdfScreen(ModalScreen[str]):
             t.append("\n        x: offer again", "dim")
             return Option(t)
         if x.kind == "broken":
-            t.append("gone  ", "#f7768e")
+            t.append("gone  ", "#f38ba8")
             t.append(x.folder, "dim")
             t.append(x.name)
-            t.append(f"\n      ← {describe(x.entry)}\n      ", "#7aa2f7")
+            t.append(f"\n      ← {describe(x.entry)}\n      ", "#89b4fa")
             t.append(f"found at {x.found}: y links it" if x.found
                      else "no PDF of that name in the folder: x drops the link", "dim")
             return Option(t)
@@ -180,26 +180,26 @@ class PdfScreen(ModalScreen[str]):
             t.append("copy  ", "dim")
             t.append(x.folder, "dim")
             t.append(x.name)
-            t.append(f"\n      → {describe(s.entry)}", "#7aa2f7")
+            t.append(f"\n      → {describe(s.entry)}", "#89b4fa")
             t.append(f"\n      already linked to {self.app.lib.pdf_of(s.entry)}: y links this copy instead", "dim")
             return Option(t)
         label, style = LABEL[x.level]
         t.append(label + " ", style)
         if x.fresh:
-            t.append("new ", "bold #7dcfff")
+            t.append("new ", "bold #89dceb")
         t.append(x.folder, "dim")
         t.append(x.name)
         if s:
-            t.append(f"\n      → {describe(s.entry)}", "#7aa2f7")
+            t.append(f"\n      → {describe(s.entry)}", "#89b4fa")
             t.append(f"\n      {s.reason}", "dim")
             if s.others:
                 more = f" and {len(s.others) - 3} more" if len(s.others) > 3 else ""
                 t.append(f"\n      also fits {', '.join(s.others[:3])}{more}: y takes the one above, / picks another",
-                         "#e0af68")
+                         "#f9e2af")
             if s.twin:
-                t.append(f"\n      {s.twin} fits this entry too: link one, the other becomes a copy", "#e0af68")
+                t.append(f"\n      {s.twin} fits this entry too: link one, the other becomes a copy", "#f9e2af")
         elif x.doi:
-            t.append(f"\n      DOI {x.doi} in the PDF, not in the library: a adds it", "#7aa2f7")
+            t.append(f"\n      DOI {x.doi} in the PDF, not in the library: a adds it", "#89b4fa")
         else:
             t.append("\n      no match: / picks an entry, s searches Crossref, a adds one (DOI or BibTeX), "
                      "r reads the PDF for a DOI, x ignores it", "dim")
@@ -369,7 +369,7 @@ class PdfScreen(ModalScreen[str]):
             return
         body = Text()
         for item, entry in pairs[:30]:
-            body.append(entry.key, "bold #e0af68")
+            body.append(entry.key, "bold #f9e2af")
             body.append(f" ← {item.rel}\n")
         if len(pairs) > 30:
             body.append(f"… and {len(pairs) - 30} more", "dim")
@@ -542,7 +542,7 @@ class CrossrefPicker(ModalScreen[str | None]):
     @staticmethod
     def _row(h: doi.Hit, ok: bool) -> Text:
         t = Text(no_wrap=True, overflow="ellipsis")
-        t.append("✓ " if ok else "  ", "#9ece6a")
+        t.append("✓ " if ok else "  ", "#a6e3a1")
         who = (h.authors[0] + (" et al." if len(h.authors) > 2 else f" and {h.authors[1]}"
                                if len(h.authors) == 2 else "")) if h.authors else "?"
         t.append(f"{who} ({h.year or 'n.d.'}) · ")

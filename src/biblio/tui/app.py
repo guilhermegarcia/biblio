@@ -35,7 +35,7 @@ from .pdfscreen import MoveScreen, PdfScreen
 from .settings import SettingsScreen
 
 CHORD_TIMEOUT = 0.8  # seconds allowed between the two keys of gg / dd
-THEME = "tokyo-night"  # Textual's built-in port of tokyonight (the user's nvim theme)
+THEME = "catppuccin-mocha"  # Textual's built-in port of Catppuccin (the user's terminal and nvim theme)
 SHOWN = 400  # matches listed at most (the count says how many there are)
 TYPING_ACTIONS = {"focus_search", "leave_search", "menu", "hard_quit"}
 
@@ -50,7 +50,7 @@ class SearchInput(Input):
             event.prevent_default()
             event.stop()
             self.app.drop_pdfs(paths)
-PDF_STYLE = "#7dcfff"  # the list's mark for an entry with a PDF
+PDF_STYLE = "#89dceb"  # the list's mark for an entry with a PDF
 
 
 class BiblioApp(App):
@@ -192,9 +192,9 @@ class BiblioApp(App):
         else:
             t.append("  ")
         t.append("▪ " if self._has_pdf(e) else "  ", style=PDF_STYLE)
-        t.append(f"{e.key:<24.24}", style="bold #e0af68")
-        t.append(f" {(e.get('year') or '').strip('{}'):>4.4} ", style="#9ece6a")
-        t.append(f"{first_author(e):<20.20} ", style="#7aa2f7")
+        t.append(f"{e.key:<24.24}", style="bold #f9e2af")
+        t.append(f" {(e.get('year') or '').strip('{}'):>4.4} ", style="#a6e3a1")
+        t.append(f"{first_author(e):<20.20} ", style="#89b4fa")
         t.append(clean(e.get("title") or ""))
         return Option(t)
 
@@ -588,7 +588,7 @@ class BiblioApp(App):
             notes.insert(0, f"same DOI as {dup}")
         if pdf is not None:
             notes.append(f"the PDF {pdf.name} will be linked to it")
-        body = Group(entry_view(entry), Text("\n" + "\n".join("● " + n for n in notes), "#e0af68")) \
+        body = Group(entry_view(entry), Text("\n" + "\n".join("● " + n for n in notes), "#f9e2af")) \
             if notes else entry_view(entry)
         self.push_screen(
             ConfirmScreen(f"Add {entry.key}" + (f" to {self.lib.path.name}?" if self.lib.several else "?"), body, "yen", {"y": "add", "e": "edit first", "n": "cancel"}),

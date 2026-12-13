@@ -4,7 +4,7 @@
 by Guilherme D. Garcia: a Textual TUI plus a `-p`/`-j`/`--check` CLI for BibTeX files (one or several, searched together).
 The user's file is `~/Repos/typst/references.bib`, set in `~/.config/biblio/config.toml`. It is a sibling of conj and lexis
 (`~/Repos/conj`, `~/Repos/lexis`): same app skeleton (`QuitScreen`, `check_action` +
-`TYPING_ACTIONS`, `_second_of` chords, tokyo-night with live theme preview, OSC 2 window
+`TYPING_ACTIONS`, `_second_of` chords, catppuccin-mocha with live theme preview, OSC 2 window
 title, compact footer within 80 columns, `tui/layout.py` copied as is). Keep them in step.
 User-facing docs: README.md. This file records decisions and pitfalls.
 

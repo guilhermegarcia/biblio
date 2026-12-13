@@ -24,7 +24,7 @@ from .. import AUTHOR, NAME, WEBSITE, __version__
 from ..checks import ERROR, INFO, WARNING, Issue
 from ..pdfs import dropped_paths
 
-SEVERITY_STYLE = {ERROR: "bold #f7768e", WARNING: "#e0af68", INFO: "#7dcfff"}
+SEVERITY_STYLE = {ERROR: "bold #f38ba8", WARNING: "#f9e2af", INFO: "#89dceb"}
 LABEL = {ERROR: "err", WARNING: "warn", INFO: "info"}
 
 
@@ -226,8 +226,8 @@ class IssuesScreen(ModalScreen[str]):
             mark[self.only] = " ◂"
         hidden = " [dim](hidden)[/dim]" if self.only == "all" and not self.show_info else ""
         self.query_one("#issues-head", Static).update(
-            f"[b]Problems in the library[/b] · {self.total} entries · [#f7768e]{counts[ERROR]} errors{mark[ERROR]}[/] · "
-            f"[#e0af68]{counts[WARNING]} warnings{mark[WARNING]}[/] · [#7dcfff]{counts[INFO]} info[/]{hidden}"
+            f"[b]Problems in the library[/b] · {self.total} entries · [#f38ba8]{counts[ERROR]} errors{mark[ERROR]}[/] · "
+            f"[#f9e2af]{counts[WARNING]} warnings{mark[WARNING]}[/] · [#89dceb]{counts[INFO]} info[/]{hidden}"
             + (f" · [dim]{n_accepted} accepted" + (" (shown)" if self.show_accepted else "") + "[/dim]"
                if n_accepted else "")
             + ("" if self.only == "all" else f" · [b]showing {self.only}s only[/b]"))
@@ -305,9 +305,9 @@ class IssuesScreen(ModalScreen[str]):
         self.dismiss("")
 
 
-BORDER = "#565f89"
-KEY = "bold #e0af68"
-GROUP = "#7aa2f7"
+BORDER = "#6c7086"
+KEY = "bold #f9e2af"
+GROUP = "#89b4fa"
 
 
 def _table(title: str, head: tuple[str, ...], groups: list[tuple[str, list[tuple[str, str]]]]) -> Table:
@@ -326,7 +326,7 @@ def _table(title: str, head: tuple[str, ...], groups: list[tuple[str, list[tuple
     return t
 
 
-MENU_STYLE = "bold #ff9e64"  # the one key worth remembering: highlighted, on top
+MENU_STYLE = "bold #fab387"  # the one key worth remembering: highlighted, on top
 KEYS = _table("Keys", (), [
     (Text("Menu", MENU_STYLE), [(Text("Ctrl-p", MENU_STYLE), Text("menu: theme, settings…", "bold"))]),
     ("Move", [("j k  ↓ ↑", "down / up"), ("gg  G", "top / bottom"), ("^d ^u  } {", "half a screen")]),
@@ -373,13 +373,13 @@ PDF_KEYS = _table("PDFs to link (P)", (), [("", [
 MARKS = _table("Marks in the list", (), [("", [
     (Text("●", SEVERITY_STYLE[ERROR]), "error: required field missing"),
     (Text("·", SEVERITY_STYLE[WARNING]), "warning: typo, odd type, duplicate…"),
-    (Text("▪", "#7dcfff"), "has a PDF (o opens it)"),
+    (Text("▪", "#89dceb"), "has a PDF (o opens it)"),
 ])])
 
 
 def help_view(wide: bool) -> Group:
     head = Text.from_markup(
-        f"[bold #ff9e64]{NAME}[/] [dim]{__version__}[/dim] · a vim-keyed manager for BibTeX files\n"
+        f"[bold #fab387]{NAME}[/] [dim]{__version__}[/dim] · a vim-keyed manager for BibTeX files\n"
         f"[dim]by {AUTHOR} • {WEBSITE}[/dim]\n")
     foot = Text("\nEvery change is written at once; only that entry's lines change. If a file changed\n"
                 "on disk (Neovim, git), Biblio refuses to write and offers a reload.", "dim")

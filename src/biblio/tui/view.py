@@ -11,8 +11,8 @@ from ..format import ORDER
 from ..pdfs import Located
 from ..text import authors, clean
 
-NAME_STYLE = "#7aa2f7"
-VALUE_STYLE = "#c0caf5"
+NAME_STYLE = "#89b4fa"
+VALUE_STYLE = "#cdd6f4"
 PEOPLE = {"author", "editor", "translator"}
 LINKS = {"doi": "https://doi.org/{}", "url": "{}"}
 
@@ -34,7 +34,7 @@ def _value(name: str, raw: str) -> Text:
 def _pdf(pdf: Located) -> Text:
     """The linked PDF: its path in the folder, a link when the file is there."""
     if not pdf.exists:
-        return Text.assemble((pdf.rel, VALUE_STYLE), ("  not found (P)", "#f7768e"))
+        return Text.assemble((pdf.rel, VALUE_STYLE), ("  not found (P)", "#f38ba8"))
     t = Text.assemble((pdf.rel, f"underline {VALUE_STYLE} link {pdf.path.as_uri()}"))
     t.append("  o opens it" + (" (online only: downloads first)" if pdf.online_only else ""), "dim")
     return t
@@ -42,8 +42,8 @@ def _pdf(pdf: Located) -> Text:
 
 def entry_view(e: Entry, pdf: Located | None = None) -> Group:
     head = Text()
-    head.append(e.key, "bold #e0af68")
-    head.append(f"  @{e.type}", "#bb9af7")
+    head.append(e.key, "bold #f9e2af")
+    head.append(f"  @{e.type}", "#cba6f7")
 
     fields: dict[str, str] = {}
     for f in e.fields:

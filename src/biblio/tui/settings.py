@@ -227,5 +227,5 @@ class SetupApp(App[Config | None]):
         self.first_run = first_run
 
     def on_mount(self) -> None:
-        self.theme = self.config.theme if self.config.theme in self.available_themes else "tokyo-night"
+        self.theme = self.config.theme if self.config.theme in self.available_themes else "catppuccin-mocha"
         self.push_screen(SettingsScreen(self.config, first_run=self.first_run), self.exit)

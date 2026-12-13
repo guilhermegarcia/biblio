@@ -283,7 +283,7 @@ It is plain TOML, so you can also edit it by hand or keep it in your dotfiles:
 ```toml
 files = ["~/papers/references.bib", "~/papers/extra.bib"]
 cite = "\\cite{{key}}"
-theme = "tokyo-night"
+theme = "catppuccin-mocha"
 split = "vertical"   # or "horizontal": the entry below the list
 pdf_dir = "~/Dropbox/Papers"                # PDFs linked to entries (see PDFs)
 pdf_name = "{authors} ({year}) - {title}"   # the name a PDF moved into pdf_dir gets

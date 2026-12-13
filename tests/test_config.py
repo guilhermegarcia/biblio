@@ -172,20 +172,20 @@ def test_theme_menu_previews_saves_and_restores(bibpath, tmp_path, monkeypatch):
     async def go():
         app = BiblioApp(Library.open(bibpath), config=Config(files=(bibpath,)))
         async with app.run_test(size=(100, 40)) as pilot:
-            assert app.theme == "tokyo-night"
+            assert app.theme == config.DEFAULT_THEME
             await pilot.press("escape", "ctrl+p", "j", "j", "j", "enter")   # Theme
             await pilot.pause()
             assert isinstance(app.screen, ThemeScreen)
             await pilot.press("k")
             await pilot.pause()
-            assert app.theme != "tokyo-night"                          # previewed
+            assert app.theme != config.DEFAULT_THEME                          # previewed
             await pilot.press("escape")                                # back: restored
             await pilot.pause()
-            assert app.theme == "tokyo-night" and not config.config_path().exists()
+            assert app.theme == config.DEFAULT_THEME and not config.config_path().exists()
             await pilot.press("ctrl+p", "j", "j", "j", "enter", "k", "enter")
             await pilot.pause()
             picked = app.theme
-        assert picked != "tokyo-night"
+        assert picked != config.DEFAULT_THEME
         assert config.load().theme == picked and config.load().files == (bibpath,)
         app = BiblioApp(Library.open(bibpath), config=config.load())
         async with app.run_test(size=(100, 30)):
