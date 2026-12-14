@@ -192,7 +192,7 @@ class BiblioApp(App):
         else:
             t.append("  ")
         t.append("▪ " if self._has_pdf(e) else "  ", style=PDF_STYLE)
-        t.append(f"{e.key:<24.24}", style="bold #f9e2af")
+        t.append(f"{e.key:<24.24}", style="#f9e2af")
         t.append(f" {(e.get('year') or '').strip('{}'):>4.4} ", style="#a6e3a1")
         t.append(f"{first_author(e):<20.20} ", style="#89b4fa")
         t.append(clean(e.get("title") or ""))
