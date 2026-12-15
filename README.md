@@ -116,6 +116,7 @@ Terms of 5 letters or fewer match exactly. Longer ones forgive about one typo.
 | `!` | problems in the library (below) |
 | `o` | open the entry's PDF; without one, its DOI or URL |
 | `O` | open the DOI or URL |
+| `L` | link a PDF to the highlighted entry: search the PDF folder (fuzzy), `Enter` links it (replacing the entry's PDF, if any) |
 | `P` | PDFs to link (see *PDFs*) |
 | `R` | reload the files from disk |
 | `,` | settings: citation style, layout, `.bib` files, PDF folder |
@@ -204,6 +205,11 @@ its last row. Links are kept in the same small file as accepted warnings
 (`references.bib.biblio`, section `[pdfs]`), as paths relative to the PDF folder: the
 `.bib` doesn't change, and the links work on any machine where the folder is synced
 (Dropbox, iCloud Drive…), wherever it is mounted.
+
+**Linking one entry.** On an entry, `L` opens a search over the whole PDF folder (fuzzy,
+like `/`; folder names count; `'term` is exact). Files whose name fits the entry come first,
+marked *sure* or *maybe*; a PDF already linked to another entry shows its key. `Enter`
+links the highlighted PDF, replacing the entry's current one (shown at the top).
 
 **Matching the PDFs you have.** `P` lists the PDFs in the folder that no entry links
 to, each with the entry it seems to be, read from its file name. Biblio reads the usual

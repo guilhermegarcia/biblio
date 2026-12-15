@@ -474,6 +474,61 @@ def _one_pdf_per_entry(items: list[Item], linked: set) -> None:
             best[ident] = item
 
 
+# ---------------------------------------------------------------- picking a PDF for an entry (L)
+
+@dataclass
+class Pick:
+    file: PdfFile
+    level: str | None  # how sure the name says it is this entry's: CONFIDENT, MAYBE or None
+
+
+def find_files(files: list[PdfFile], query: str, entry: Entry | None = None) -> list[Pick]:
+    """The PDFs for `L` (pick one for an entry), best first. Fuzzy like the main search:
+    terms ANDed against the path (folder included); `'term` exact; terms of ≤ 5 letters
+    exact. PDFs whose name fits `entry` (as `P` would match them) come first, typed or not;
+    with no query, the rest follow by how close their name is to the entry's."""
+    matcher = Matcher([entry]) if entry is not None else None
+    target = ""
+    if entry is not None:
+        people = authors(entry.get("author")) or authors(entry.get("editor"))
+        target = norm(" ".join((surname(people[0]) if people else "",
+                                (entry.get("year") or "").strip("{} "), entry.get("title") or "")))
+    hay = [norm(f.rel) for f in files]
+    names = [norm(Path(f.rel).name) for f in files]
+    alive = list(range(len(files)))
+    scores = [0.0] * len(files)
+    for raw in query.split():
+        exact = raw.startswith("'") and len(raw) > 1
+        text = norm(raw[1:] if exact else raw)
+        if not text:
+            continue
+        keep = []
+        if exact or len(text) <= 5:
+            keep = [i for i in alive if text in hay[i]]
+            for i in keep:
+                scores[i] += 100 + (20 if text in names[i] else 0)
+        else:
+            choices = [hay[i] for i in alive]
+            for _, score, j in process.extract(text, choices, scorer=fuzz.partial_ratio,
+                                               score_cutoff=85 if len(text) <= 8 else 80, limit=None):
+                i = alive[j]
+                keep.append(i)
+                scores[i] += score + (15 if text in names[i] else 0)
+        alive = keep
+    levels: dict[int, str] = {}
+    if matcher is not None:
+        for i in alive:
+            if s := matcher.suggest(Path(files[i].rel).name):
+                levels[i] = s.level
+    rank = {CONFIDENT: 0, MAYBE: 1}
+    if query.strip():
+        alive.sort(key=lambda i: (rank.get(levels.get(i), 2), -scores[i], files[i].rel))
+    else:
+        close = {i: fuzz.token_sort_ratio(target, names[i]) for i in alive} if target else {}
+        alive.sort(key=lambda i: (rank.get(levels.get(i), 2), -close.get(i, 0), files[i].rel))
+    return [Pick(files[i], levels.get(i)) for i in alive]
+
+
 # ---------------------------------------------------------------- searching Crossref (s in P)
 
 def crossref_query(name: str) -> str:

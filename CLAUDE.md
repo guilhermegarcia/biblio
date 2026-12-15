@@ -61,6 +61,12 @@ User-facing docs: README.md. This file records decisions and pitfalls.
     main file's sidecar. The `.bib` never changes. `Library.replace` moves a link to a new key;
     delete keeps it (undo restores it); links don't go through undo. An *orphan* (a key that no
     longer exists) makes its PDF show up in `P` again; linking it there drops the orphan.
+  - **`L` (user's call, 2026-12-14):** on an entry, `PdfPicker` (pdfscreen.py) searches every PDF
+    in the folder (`pdfs.find_files`: fzf-like over the path, folder included; `'exact`; ≤ 5 letters
+    exact). Matcher hits for the entry come first (sure, then maybe), typed or not; empty query:
+    the rest by `token_sort_ratio` to "surname year title". Enter replaces the entry's link; a
+    PDF linked elsewhere is shown (`← key`) and allowed (notice names the other key). Scans on
+    each open (≈40 ms for the user's 1,700 PDFs; search ≈25–50 ms a keystroke).
   - **`o`** = the PDF, else DOI/URL; **`O`** = DOI/URL always. List mark `▪`; `+pdf`/`-pdf` search.
   - **Names only**: scanning and matching never read a file. `online_only` = macOS
     `st_flags & SF_DATALESS` (Dropbox, iCloud…); reading one downloads it, so `r` asks first.

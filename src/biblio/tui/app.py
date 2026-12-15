@@ -31,7 +31,7 @@ from .layout import latin
 from .view import entry_view
 from .screens import PASTED, PDFS, SEVERITY_STYLE, AddScreen, ConfirmScreen, HelpScreen, IssuesScreen, QuitScreen
 from .menu import MenuItem, MenuScreen, ThemeScreen
-from .pdfscreen import MoveScreen, PdfScreen
+from .pdfscreen import MoveScreen, PdfPicker, PdfScreen
 from .settings import SettingsScreen
 
 CHORD_TIMEOUT = 0.8  # seconds allowed between the two keys of gg / dd
@@ -80,6 +80,7 @@ class BiblioApp(App):
         Binding("o", "open", "Open", show=False),
         Binding("O", "open_web", "Open the DOI / URL", show=False),
         Binding("P", "pdfs", "PDFs to link", show=False),
+        Binding("L", "link_pdf", "Link a PDF", show=False),
         Binding("R", "reload", "Reload", show=False),
         Binding("comma", "settings", "Settings", key_display=",", show=False),
         Binding("ctrl+p", "menu", "Menu", key_display="^p"),
@@ -305,6 +306,41 @@ class BiblioApp(App):
             self.notify(f"PDF folder not found: {settings.tilde(root)}", severity="warning")
             return
         self._open_pdf_screen()
+
+    def action_link_pdf(self) -> None:
+        """L: pick a PDF of the folder (fuzzy search) for the highlighted entry."""
+        e = self.current
+        root = self.config.pdf_dir
+        if e is None:
+            return
+        if root is None:
+            self.notify("no PDF folder yet: choose one in the settings (,)", timeout=3)
+            return
+        if not root.is_dir():
+            self.notify(f"PDF folder not found: {settings.tilde(root)}", severity="warning")
+            return
+        try:
+            files = pdfs.scan(root)  # names only: ~40 ms for 1,700 PDFs
+        except OSError as err:
+            self.notify(f"can't scan the PDF folder: {err}", severity="warning")
+            return
+        if not files:
+            self.notify(f"no PDFs in {settings.tilde(root)}", timeout=3)
+            return
+        current = self.lib.pdf_of(e)
+        self.push_screen(PdfPicker(files, e, current, self.lib.links),
+                         lambda rel: self._link_picked(e, rel, current) if rel else None)
+
+    def _link_picked(self, e: Entry, rel: str, current: str | None) -> None:
+        if rel == current:
+            self.notify(f"{e.key}: already linked to that PDF", timeout=2)
+            return
+        others = [key for path, (entry, key) in self.lib.links.items()
+                  if path == rel and entry is not None and key != e.key]
+        self.lib.link_pdf(e.key, rel, e.source)
+        self._refresh(e.key)
+        note = f" (also linked to {', '.join(others)})" if others else ""
+        self.notify(f"linked {e.key} ← {rel.rpartition('/')[2]}{note}", timeout=3, markup=False)
 
     def open_pdf(self, path: Path) -> None:
         system.open_url(str(path))
@@ -744,6 +780,8 @@ class BiblioApp(App):
         self.push_screen(MenuScreen([
             MenuItem("Settings", ",", self.action_settings),
             MenuItem("Check the library for problems", "!", self.action_issues),
+            *([MenuItem(f"Link a PDF to {self.current.key}", "L", self.action_link_pdf)]
+              if self.current is not None and self.config.pdf_dir is not None else []),
             MenuItem("Link PDFs", "P", self.action_pdfs),
             *([MenuItem(f"Unlink the PDF of {self.current.key}", "", lambda e=self.current: self._unlink(e))]
               if self.current is not None and self._has_pdf(self.current) else []),

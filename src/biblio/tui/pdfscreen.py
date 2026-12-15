@@ -473,6 +473,84 @@ class EntryPicker(ModalScreen[Entry | None]):
         self.dismiss(None)
 
 
+class PdfPicker(ModalScreen[str | None]):
+    """L: pick a PDF of the folder for an entry. Type to search (fuzzy, folder included),
+    ↓ or Enter to the list, j/k there, Enter links, Esc cancels. Dismisses with the PDF's
+    path relative to the folder, or None. PDFs whose name fits the entry come first; one
+    linked to another entry says so (linking it here doesn't take it from that one)."""
+
+    BINDINGS = EntryPicker.BINDINGS
+    SHOWN = 200
+
+    def __init__(self, files: list[pdfs.PdfFile], entry: Entry, current: str | None,
+                 linked: dict[str, tuple[Entry | None, str]]):
+        super().__init__()
+        self.files = files
+        self.entry = entry
+        self.current = current  # the entry's PDF now, if any
+        self.linked = linked  # PDF path → (entry, key), as Shelf.links
+        self.hits: list[pdfs.Pick] = []
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog wide picker"):
+            yield Static(Text(f"Link a PDF to {describe(self.entry)}", style="bold", no_wrap=True,
+                              overflow="ellipsis"))
+            if self.current:
+                yield Static(Text.assemble(("now: ", "dim"), self.current), classes="pick-now")
+            yield Input(placeholder="search the PDF folder… ('exact)", id="pick-query")
+            yield OptionList(id="pick-list")
+            yield Static("type to search · [b]↓[/b] or [b]Enter[/b] to the list, [b]↑[/b] or [b]/[/b] back · "
+                         "[b]Enter[/b] links (replaces the PDF it has) · [b]Esc[/b] cancel", classes="dialog-keys")
+
+    def on_mount(self) -> None:
+        self._fill("")
+        self.query_one("#pick-query", Input).focus()
+
+    @on(Input.Changed, "#pick-query")
+    def _typed(self, event: Input.Changed) -> None:
+        self._fill(event.value)
+
+    @on(Input.Submitted, "#pick-query")
+    def _submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        if len(self.hits) == 1:
+            self.dismiss(self.hits[0].file.rel)
+        elif self.hits:
+            self.query_one("#pick-list").focus()
+
+    on_key = EntryPicker.on_key
+    action_move = EntryPicker.action_move
+
+    def _row(self, pick: pdfs.Pick) -> Text:
+        rel = pick.file.rel
+        folder, _, name = rel.rpartition("/")
+        label, style = LABEL[pick.level]
+        t = Text(no_wrap=True, overflow="ellipsis")
+        t.append(f"{label} ", style=style if pick.level else "dim")
+        if folder:
+            t.append(folder + "/", style="dim")
+        t.append(name)
+        if rel == self.current:
+            t.append("  (linked now)", style="#a6e3a1")
+        elif (owner := self.linked.get(rel)) and owner[0] is not None:
+            t.append(f"  ← {owner[1]}", style="#f9e2af")
+        return t
+
+    def _fill(self, query: str) -> None:
+        self.hits = pdfs.find_files(self.files, query, self.entry)[:self.SHOWN]
+        ol = self.query_one("#pick-list", OptionList)
+        ol.set_options(Option(self._row(p)) for p in self.hits)
+        if self.hits:
+            ol.highlighted = 0
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        event.stop()
+        self.dismiss(self.hits[event.option_index].file.rel)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
 class CrossrefPicker(ModalScreen[str | None]):
     """Search Crossref for a PDF's work and pick it: dismisses with its DOI, or None (Esc).
     The query starts as the file name gives it (editable: Enter searches again). Hits that

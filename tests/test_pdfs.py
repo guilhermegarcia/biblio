@@ -927,3 +927,50 @@ def test_links_from_another_library_are_not_listed(tmp_path):
             screen._fill()
             assert sum(1 for i in screen.shown if i.kind == "broken") == 13  # still there, under f
     run(go())
+
+
+# ---------------------------------------------------------------- L: pick a PDF for an entry
+
+def test_find_files_puts_the_entry_s_pdf_first(tmp_path):
+    root = tmp_path / "Books"
+    for rel in ["Stress/Ryan (2016) - Phonological Weight.pdf", HAYES,
+                "Syntax/Adger (2003) - Core Syntax.pdf"]:
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes(b"%PDF-1.4\n")
+    files = pdfs.scan(root)
+    hayes = Shelf([Library.open(_sample(tmp_path))]).find("Hayes2009")
+    picks = pdfs.find_files(files, "", hayes)
+    assert picks[0].file.rel == HAYES and picks[0].level == pdfs.CONFIDENT
+    assert [p.file.rel for p in pdfs.find_files(files, "ryan weight", hayes)] == [
+        "Stress/Ryan (2016) - Phonological Weight.pdf"]
+    assert [p.file.rel for p in pdfs.find_files(files, "syntax", hayes)] == ["Syntax/Adger (2003) - Core Syntax.pdf"]
+    assert "Stress/Ryan (2016) - Phonological Weight.pdf" in [
+        p.file.rel for p in pdfs.find_files(files, "phonologcal", hayes)]  # a typo in a long term: fuzzy
+    assert pdfs.find_files(files, "'zzz", hayes) == []
+
+
+def _sample(tmp_path):
+    p = tmp_path / "sample.bib"
+    p.write_text(SAMPLE, encoding="utf-8")
+    return p
+
+
+def test_L_links_a_searched_pdf_replacing_the_old_one(bibpath, pdf_dir):
+    ryan = "Stress/Ryan (2016) - Phonological Weight.pdf"
+    (pdf_dir / "Stress").mkdir()
+    (pdf_dir / ryan).write_bytes(b"%PDF-1.4\n")
+    lib = Library.open(bibpath)
+    lib.link_pdf("Hayes2009", ryan)  # the wrong one
+
+    async def go():
+        app = BiblioApp(lib, query="@Hayes2009", config=Config(pdf_dir=pdf_dir))
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            await pilot.press("L")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "PdfPicker"
+            await pilot.press(*"maximum", "enter")  # one hit: Enter links it
+            await pilot.pause()
+            assert type(app.screen).__name__ != "PdfPicker"
+    run(go())
+    assert Library.open(bibpath).pdfs == {"Hayes2009": HAYES}

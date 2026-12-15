@@ -184,6 +184,10 @@ QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen, SettingsScreen, 
     margin: 1 0 0 0;
 }
 
+.pick-now {
+    margin: 1 0 0 0;
+}
+
 #pick-list {
     height: 16;
     border: none;

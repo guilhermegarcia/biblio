@@ -335,7 +335,8 @@ KEYS = _table("Keys", (), [
     ("Change", [("e", "edit in $EDITOR"), ("a", "add (DOI or BibTeX)"),
                 ("dd", "delete (asks first)"), ("u  ^r", "undo / redo")]),
     ("More", [("!", "library problems (below)"), ("o", "open the PDF (else DOI / URL)"),
-              ("O", "open the DOI / URL"), ("P", "PDFs to link (below)"), ("R", "reload from disk"),
+              ("O", "open the DOI / URL"), ("L", "link a PDF to this entry"),
+              ("P", "PDFs to link (below)"), ("R", "reload from disk"),
               (", (comma)", "settings (style, layout…)"), ("?", "this help"),
               ("q  ^q", "quit (asks / at once)")]),
 ])
