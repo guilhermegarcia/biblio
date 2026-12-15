@@ -49,7 +49,7 @@ class PdfScreen(ModalScreen[str]):
         Binding("s", "crossref", "Search Crossref"),
         Binding("x", "ignore", "Ignore"),
         Binding("X", "ignore_folder", "Ignore folder"),
-        Binding("L", "link_all", "Link all sure"),
+        Binding("Y", "link_all", "Link all sure"),
         Binding("f", "filter", "Filter"),
         Binding("A", "toggle_rules", "Show ignored"),
         Binding("g", "go", "Go to entry"),
@@ -71,7 +71,7 @@ class PdfScreen(ModalScreen[str]):
             yield OptionList(id="pdf-list")
             yield Static("[b]y[/b]/[b]Enter[/b] link · [b]/[/b] another entry · [b]a[/b] new entry (DOI, BibTeX) · "
                          "[b]s[/b] search Crossref · [b]o[/b] open the PDF · [b]r[/b] read its DOI · [b]x[/b] ignore · [b]X[/b] ignore its folder · "
-                         "[b]L[/b] link all sure · [b]f[/b] filter · [b]A[/b] ignored · [b]g[/b] go to entry · "
+                         "[b]Y[/b] link all sure · [b]f[/b] filter · [b]A[/b] ignored · [b]g[/b] go to entry · "
                          "[b]Esc[/b] close", classes="dialog-keys")
 
     def on_mount(self) -> None:

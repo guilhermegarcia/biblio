@@ -78,7 +78,7 @@ User-facing docs: README.md. This file records decisions and pitfalls.
     *The Phonological Mind* matched a paper). Numbers in both titles must agree (vol. 2 ≠ 3).
     Sure = first author + year + title ≥ 85 (or no year + title ≥ 92, or DOI, or key); maybe =
     same year + title ≥ 60, or year off ≤ 30 + title ≥ 85, or title-only ≥ 95 (≥ 4 words).
-    `_one_pdf_per_entry` keeps sure ones unambiguous for `L`. On the user's folder: 173 sure, 114 maybe.
+    `_one_pdf_per_entry` keeps sure ones unambiguous for `Y` (link all sure in `P`; was `L` until 2026-12-14, moved so it can't be hit out of habit from the main list's `L`). On the user's folder: 173 sure, 114 maybe.
     Then (user, 2026-12-11: "the maybes are clearly sure"): first author + title == 100 with the
     year off ≤ 30 is sure ("another edition?"); never a prefix (95): Labov *Principles… Volume 3*
     would match the 1994 vol. 1. `Suggestion.base` keeps the level before the one-per-entry rule.

@@ -235,7 +235,7 @@ its header, and shown with `f`. `y` on a copy links that one instead.
 | `r` | read the PDF for its DOI (asks first if the file is online only) |
 | `x` | ignore this PDF (it won't be offered again) |
 | `X` | ignore its whole folder (asks first) |
-| `L` | link every sure match at once (asks first) |
+| `Y` | link every sure match at once (asks first) |
 | `f` | filter: all · sure · maybe · no match · gone · copies |
 | `A` | show what is ignored; `x` there offers it again |
 | `g` | go to the entry in the main list |

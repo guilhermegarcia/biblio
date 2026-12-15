@@ -389,7 +389,7 @@ def test_start_notice_and_review_links(bibpath, tmp_path):
             await pilot.press("y")  # link the first sure one
             await pilot.pause()
             assert first.rel not in [i.rel for i in screen.shown]
-            await pilot.press("L", "y")  # and every other sure one
+            await pilot.press("Y", "y")  # and every other sure one
             await pilot.pause()
             assert all(i.level != "confident" for i in screen.shown)
     run(go())
