@@ -374,3 +374,17 @@ def test_dd_in_the_check_panel_deletes_after_asking(bibpath):
             await pilot.pause()
             assert bibpath.read_text(encoding="utf-8") == SAMPLE
     run(go())
+
+
+def test_highlighted_row_keeps_the_text_colour(bibpath):
+    """Textual's focused cursor turns text dark, unreadable on our translucent background."""
+    async def go():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test(size=(120, 30)) as pilot:
+            results = app.query_one("#results")
+            for focus in (app.query_one("#search"), results):
+                focus.focus()
+                await pilot.pause()
+                row = results.get_visual_style("option-list--option-highlighted")
+                assert row.foreground == results.styles.color
+    run(go())

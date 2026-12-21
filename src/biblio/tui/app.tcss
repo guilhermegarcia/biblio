@@ -45,11 +45,13 @@ Screen {
 }
 
 #results > .option-list--option-highlighted {
+    color: $foreground;
     background: $panel-lighten-2;
     text-style: none;
 }
 
 #results:focus > .option-list--option-highlighted {
+    color: $foreground;
     background: $accent 35%;
 }
 
@@ -111,6 +113,7 @@ QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen, SettingsScreen, 
 
 #issues > .option-list--option-highlighted, #pdf-list > .option-list--option-highlighted,
 #pick-list > .option-list--option-highlighted {
+    color: $foreground;
     background: $accent 35%;
     text-style: none;
 }
@@ -144,11 +147,13 @@ QuitScreen, ConfirmScreen, AddScreen, IssuesScreen, HelpScreen, SettingsScreen, 
 }
 
 #files > .option-list--option-highlighted {
+    color: $foreground;
     background: $panel-lighten-2;
     text-style: none;
 }
 
 #files:focus > .option-list--option-highlighted {
+    color: $foreground;
     background: $accent 35%;
 }
 
