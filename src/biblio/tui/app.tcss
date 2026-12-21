@@ -3,24 +3,26 @@ Screen {
 }
 
 #top {
-    height: 3;
+    height: 2;  /* the search line and a blank one, so the box doesn't touch the list */
     padding: 0 1;
 }
 
 #brand {
     width: auto;
-    padding: 1 2 0 1;
+    padding: 0 2 0 1;
     color: $accent;
     text-style: bold;
 }
 
 #search {
     width: 1fr;
+    height: 1;
+    border: none;  /* the default tall border adds two rows and a stray corner on the left */
 }
 
 #count {
     width: auto;
-    padding: 1 0 0 2;
+    padding: 0 0 0 2;
 }
 
 #body {
