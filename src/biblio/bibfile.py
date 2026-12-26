@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import sys
 import tempfile
 import tomllib
 from dataclasses import dataclass, field
@@ -23,7 +24,7 @@ FIELD_NAME = re.compile(r"\s*([A-Za-z][\w:.+-]*)\s*=\s*")
 SPECIAL = {"comment", "preamble", "string"}
 
 
-@dataclass
+@dataclass(slots=True)  # there are tens of thousands
 class Field:
     name: str  # as written (case kept: `DOI` stays `DOI`)
     raw: str  # value as written: `{Foo}`, `"Foo"`, `2015`, `{A} # {B}`
@@ -34,7 +35,7 @@ class Field:
         return unwrap(self.raw)
 
 
-@dataclass
+@dataclass(slots=True)
 class Entry:
     type: str  # lower case: article, book…
     key: str
@@ -158,7 +159,7 @@ def _parse_fields(s: str) -> list[Field]:
         m = FIELD_NAME.match(s, i)
         if not m:
             raise ValueError(f"can't read a field at {s[i:i + 30]!r}")
-        name = m.group(1)
+        name = sys.intern(m.group(1))  # one "author" for the whole library, not one for each entry
         i = m.end()
         start = i
         depth = 0

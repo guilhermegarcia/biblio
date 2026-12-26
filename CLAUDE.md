@@ -6,6 +6,13 @@ The user's file is `~/Repos/typst/references.bib`, set in `~/.config/biblio/conf
 (`~/Repos/conj`, `~/Repos/lexis`): same app skeleton (`QuitScreen`, `check_action` +
 `TYPING_ACTIONS`, `_second_of` chords, catppuccin-mocha with live theme preview, OSC 2 window
 title, compact footer within 80 columns, `tui/layout.py` copied as is). Keep them in step.
+`tui/footer.py` (`KeyFooter`, same file in all the sibling apps) replaces Textual's
+`Footer`, which keeps every key it ever showed: a leak at each `refresh_bindings` or focus change (tested). It also empties a Textual cache that keeps
+the drawn lines of the last 1024 widgets, gone or not (30 MB in conj).
+`tui/lean.py` (same file in all the sibling apps; user, 2026-12-25): the TUI starts itself
+again, once, with `MallocSpaceEfficient=1`, which macOS's malloc reads only as a program starts. After some use
+it takes 62 MB, not 75, for about 35 ms at start. Hence no heavy import at the top of `cli.py`, and a lazy
+`__version__` (`__init__.py`); both tested. Measure with the physical footprint, not RSS.
 User-facing docs: README.md. This file records decisions and pitfalls.
 
 ## Decisions (user, 2026-12-07; don't relitigate)
@@ -101,7 +108,7 @@ User-facing docs: README.md. This file records decisions and pitfalls.
     doesn't bubble back as a real paste would. A file outside `pdf_dir` is moved in when linked
     (`MoveScreen`: folder relative to `pdf_dir`, name from `pdf_name`, default
     `{authors} ({year}) - {title}`, i.e. the user's convention; `and` for two authors, as in their folder).
-  - Start: `_scan_pdfs` (worker thread). **The notice counts only PDFs added since the last
+  - Start: `_scan_pdfs` (worker thread, after the first screen, which it would hold up). **The notice counts only PDFs added since the last
     session** (user's call, 2026-12-11: "it doesn't make sense to keep seeing things I've already
     okayed"): every scan writes the folder's PDF list to `config.state_dir()`
     (`~/.local/state/biblio/pdfs-seen-<hash of pdf_dir>.txt`, machine-local, not the sidecar);

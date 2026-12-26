@@ -8,12 +8,13 @@ import os
 import sys
 from pathlib import Path
 
-from . import AUTHOR, NAME, __version__
+from . import AUTHOR, NAME
 from . import config
 from .shelf import Shelf
 from .checks import ERROR, INFO, check_library
 from .search import index, search
 from .text import clean, first_author
+from .tui import lean
 
 NO_FILE = """\
 biblio: which .bib file? Run `biblio` to choose in the settings screen, pass -f FILE,
@@ -59,8 +60,16 @@ def main(argv: list[str] | None = None) -> None:
                     help="list the PDFs in pdf_dir not yet linked, with the entry each seems to be (P in the TUI)")
     ap.add_argument("--settings", action="store_true",
                     help="choose the citation style (Typst, LaTeX…), the layout and the .bib files (also , in the TUI)")
-    ap.add_argument("-V", "--version", action="version", version=f"{NAME} {__version__} by {AUTHOR}")
+    ap.add_argument("-V", "--version", action="store_true", help="show the version and exit")
     args = ap.parse_args(argv)
+    if args.version:
+        from . import __version__  # not at the top: see __init__.py
+
+        print(f"{NAME} {__version__} by {AUTHOR}")
+        return
+    tui = not (args.check or args.json or args.plain or args.pdfs)
+    if argv is None and tui:
+        lean.relaunch()
 
     try:
         cfg = config.load()
@@ -70,7 +79,6 @@ def main(argv: list[str] | None = None) -> None:
         run_settings(cfg, first_run=False)
         return
     paths, from_config = bib_paths(args.file, cfg)
-    tui = not (args.check or args.json or args.plain or args.pdfs)
     if not paths and tui and sys.stdin.isatty() and sys.stdout.isatty():
         cfg = run_settings(cfg, first_run=True)
         paths, from_config = list(cfg.files), True

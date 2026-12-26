@@ -32,9 +32,11 @@ def _command(m: re.Match) -> str:
 
 def clean(value: str) -> str:
     """LaTeX value → readable text: Berm{\\'u}dez → Bermúdez, \\& → &, braces and commands gone."""
-    s = ACCENT.sub(_accent, value)
-    s = ESCAPED.sub(lambda m: {"{": "\0lb", "}": "\0rb"}.get(m.group(1), m.group(1)), s)
-    s = COMMAND.sub(_command, s)
+    s = value
+    if "\\" in s:  # most values have no command: this runs on every field of the library at start
+        s = ACCENT.sub(_accent, s)
+        s = ESCAPED.sub(lambda m: {"{": "\0lb", "}": "\0rb"}.get(m.group(1), m.group(1)), s)
+        s = COMMAND.sub(_command, s)
     s = s.replace("{", "").replace("}", "").replace("~", " ").replace("---", "—").replace("--", "–")
     s = s.replace("\0lb", "{").replace("\0rb", "}")
     return SPACES.sub(" ", s).strip()
@@ -47,7 +49,10 @@ ASCII = str.maketrans({"ø": "o", "Ø": "O", "ł": "l", "Ł": "L", "ß": "ss", "
 
 def plain(value: str) -> str:
     """clean, then accents stripped: Bermúdez → Bermudez, Søren → Soren (case kept)."""
-    s = unicodedata.normalize("NFD", clean(value).translate(ASCII))
+    s = clean(value)
+    if s.isascii():  # nothing below would change it
+        return s
+    s = unicodedata.normalize("NFD", s.translate(ASCII))
     return "".join(c for c in s if not unicodedata.combining(c))
 
 

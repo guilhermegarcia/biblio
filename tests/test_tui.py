@@ -388,3 +388,26 @@ def test_highlighted_row_keeps_the_text_colour(bibpath):
                 row = results.get_visual_style("option-list--option-highlighted")
                 assert row.foreground == results.styles.color
     run(go())
+
+
+def test_footer_lets_go_of_its_old_keys(bibpath):
+    """Textual's own Footer keeps every key it ever showed (tui/footer.py)."""
+    import gc
+
+    def alive():
+        gc.collect()
+        return sum(type(o).__name__ == "FooterKey" for o in gc.get_objects())
+
+    async def run():
+        app = BiblioApp(Library.open(bibpath))
+        async with app.run_test() as pilot:
+            await pilot.pause(0.3)
+            await pilot.press("escape")
+            await pilot.pause()
+            before = alive()
+            for _ in range(20):
+                app.refresh_bindings()
+                await pilot.pause(0.05)
+            assert 0 < alive() <= before + len(app.query("FooterKey"))
+
+    asyncio.run(run())

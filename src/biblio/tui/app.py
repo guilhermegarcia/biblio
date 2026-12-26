@@ -16,7 +16,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.css.query import NoMatches
 from textual.timer import Timer
-from textual.widgets import Footer, Input, OptionList, Static
+from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from .. import NAME, config as settings, doi, pdfs, system
@@ -27,6 +27,7 @@ from ..checks import check_entry, check_library
 from ..format import prepare
 from ..search import index, search
 from ..text import clean, first_author
+from .footer import KeyFooter
 from .layout import latin
 from .view import entry_view
 from .screens import PASTED, PDFS, SEVERITY_STYLE, AddScreen, ConfirmScreen, HelpScreen, IssuesScreen, QuitScreen
@@ -119,7 +120,7 @@ class BiblioApp(App):
             with VerticalScroll(id="side"):
                 yield Static(id="preview")
                 yield Static(id="entry-issues")
-        yield Footer(compact=True, show_command_palette=False)
+        yield KeyFooter(compact=True, show_command_palette=False)
 
     def _set_window_title(self) -> None:
         """Name the terminal window after the app (OSC 2), not the shell command."""
@@ -134,7 +135,7 @@ class BiblioApp(App):
         if self.initial_query:
             box.value = self.initial_query
         self.run_search(self.initial_query)
-        self._scan_pdfs()
+        self.call_after_refresh(self._scan_pdfs)  # it would hold up the first screen
         if self.initial_query:
             self.query_one("#results").focus()
         else:

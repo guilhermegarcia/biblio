@@ -32,7 +32,7 @@ def cutoff(term: str) -> float:
 TERM = re.compile(r"""(\S+?:)?("[^"]*"|\S+)""")
 
 
-@dataclass
+@dataclass(slots=True)
 class Row:
     entry: Entry
     key: str
